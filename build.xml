@@ -5,6 +5,12 @@
 	<property name="debuglevel" value="source,lines,vars"/>
 	<property name="target" value="1.6"/>
 	<property name="source" value="1.6"/>
+	<!-- ソースにUTF-8の日本語コメントがあるため、OS既定の文字コードに頼らず明示しておく -->
+	<property name="encoding" value="UTF-8"/>
+	<!-- コンパイル時に参照するSWT。APIはプラットフォーム間で共通なので、どれか1つあれば足りる -->
+	<property name="swt.compile.jar" value="lib/swt-3.7.1-win32-win32-x86_64.jar"/>
+	<!-- 配布物の材料（マニュアル、Windows用ランチャーなど）の置き場所 -->
+	<property name="dist.resources" value="dist-resources"/>
 	<path id="DeadRingerEraser2011.classpath">
 		<pathelement location="bin"/>
 		<pathelement location="packages/bindupsample"/>
@@ -16,11 +22,11 @@
 		<pathelement location="lib/org.eclipse.jface_3.6.1.M20100825-0800.jar"/>
 		<pathelement location="lib/antlr-runtime-3.1.3.jar"/>
 		<pathelement location="lib/sqlite-jdbc-3.6.20.1.jar"/>
-<!--		<pathelement location="lib/swt-3.7.1-win32-win32-x86_64.jar"/>-->
+		<pathelement location="${swt.compile.jar}"/>
 	</path>
 	<target name="build-core">
 		<mkdir dir="bin"/>
-		<javac debug="true" debuglevel="${debuglevel}" destdir="bin" source="${source}" target="${target}">
+		<javac debug="true" debuglevel="${debuglevel}" destdir="bin" source="${source}" target="${target}" encoding="${encoding}" includeantruntime="false">
 			<src path="src"/>
 			<include name="jp/thisnor/dre/core/*"/>
 			<classpath refid="DeadRingerEraser2011.classpath"/>
@@ -32,7 +38,7 @@
 	</target>
 	<target name="build-app">
 		<mkdir dir="bin"/>
-		<javac debug="true" debuglevel="${debuglevel}" destdir="bin" source="${source}" target="${target}">
+		<javac debug="true" debuglevel="${debuglevel}" destdir="bin" source="${source}" target="${target}" encoding="${encoding}" includeantruntime="false">
 			<src path="src"/>
 			<include name="jp/thisnor/dre/app/*"/>
 			<classpath refid="DeadRingerEraser2011.classpath"/>
@@ -43,19 +49,19 @@
 		</copy>
 	</target>
 	<target name="build-bindup-package">
-		<javac debug="true" debuglevel="${debuglevel}" destdir="packages/bindup" source="${source}" target="${target}">
+		<javac debug="true" debuglevel="${debuglevel}" destdir="packages/bindup" source="${source}" target="${target}" encoding="${encoding}" includeantruntime="false">
 			<src path="packages/bindup"/>
 			<classpath refid="DeadRingerEraser2011.classpath"/>
 		</javac>
 	</target>
 	<target name="build-lls-package">
-		<javac debug="true" debuglevel="${debuglevel}" destdir="packages/lls" source="${source}" target="${target}">
+		<javac debug="true" debuglevel="${debuglevel}" destdir="packages/lls" source="${source}" target="${target}" encoding="${encoding}" includeantruntime="false">
 			<src path="packages/lls"/>
 			<classpath refid="DeadRingerEraser2011.classpath"/>
 		</javac>
 	</target>
 	<target name="build-pixeldup-package">
-		<javac debug="true" debuglevel="${debuglevel}" destdir="packages/pixeldup" source="${source}" target="${target}">
+		<javac debug="true" debuglevel="${debuglevel}" destdir="packages/pixeldup" source="${source}" target="${target}" encoding="${encoding}" includeantruntime="false">
 			<src path="packages/pixeldup"/>
 			<classpath refid="DeadRingerEraser2011.classpath"/>
 		</javac>
@@ -71,6 +77,13 @@
 		<mkdir dir="distribution/dre-${version}-common"/>
 		<mkdir dir="distribution/dre-${version}-common/lib"/>
 		<mkdir dir="distribution/dre-${version}-common/packages"/>
+		<copy todir="distribution/dre-${version}-common">
+			<fileset dir="${dist.resources}/common"/>
+		</copy>
+		<!-- SWT以外のライブラリは全プラットフォーム共通になる。SWTは各プラットフォームのtargetで足す -->
+		<copy todir="distribution/dre-${version}-common/lib">
+			<fileset dir="lib" includes="*.jar" excludes="swt-*.jar"/>
+		</copy>
 		<jar destfile="distribution/dre-${version}-common/lib/dre.core.jar" manifest="manifest/dre.core.manifest">
 			<fileset dir="bin" includes="jp/thisnor/dre/core/**"/>
 		</jar>
@@ -93,13 +106,13 @@
 	<target name="make-win32-distribution" depends="make-common-distribution">
 		<mkdir dir="distribution/dre-${version}-win32"/>
 		<copy todir="distribution/dre-${version}-win32">
-			<fileset dir="distribution/common"/>
-		</copy>
-		<copy todir="distribution/dre-${version}-win32">
-			<fileset dir="distribution/common-win32"/>
-		</copy>
-		<copy todir="distribution/dre-${version}-win32">
 			<fileset dir="distribution/dre-${version}-common"/>
+		</copy>
+		<copy todir="distribution/dre-${version}-win32">
+			<fileset dir="${dist.resources}/win32"/>
+		</copy>
+		<copy todir="distribution/dre-${version}-win32/lib">
+			<fileset dir="lib" includes="swt-3.7.1-win32-*.jar"/>
 		</copy>
 		<jar destfile="distribution/dre-${version}-win32/dre.app.win32.x86.jar" manifest="manifest/dre.app.win32.x86.manifest">
 			<fileset dir="bin" includes="jp/thisnor/dre/app/**"/>
@@ -112,16 +125,17 @@
 			<fileset file="res/null32.png"/>
 		</jar>
 	</target>
+	<!-- macOS用とLinux用のランチャーなどは残っていないため、プラットフォーム別の材料が無くても先へ進める -->
 	<target name="make-macosx-distribution" depends="make-common-distribution">
 		<mkdir dir="distribution/dre-${version}-macosx"/>
 		<copy todir="distribution/dre-${version}-macosx">
-			<fileset dir="distribution/common"/>
-		</copy>
-		<copy todir="distribution/dre-${version}-macosx">
-			<fileset dir="distribution/common-macosx"/>
-		</copy>
-		<copy todir="distribution/dre-${version}-macosx">
 			<fileset dir="distribution/dre-${version}-common"/>
+		</copy>
+		<copy todir="distribution/dre-${version}-macosx">
+			<fileset dir="${dist.resources}/macosx" erroronmissingdir="false"/>
+		</copy>
+		<copy todir="distribution/dre-${version}-macosx/lib">
+			<fileset dir="lib" includes="swt-3.7.1-cocoa-*.jar"/>
 		</copy>
 		<jar destfile="distribution/dre-${version}-macosx/dre.app.macosx.x86.jar" manifest="manifest/dre.app.macosx.x86.manifest">
 			<fileset dir="bin" includes="jp/thisnor/dre/app/**"/>
@@ -137,13 +151,13 @@
 	<target name="make-linux-distribution" depends="make-common-distribution">
 		<mkdir dir="distribution/dre-${version}-linux"/>
 		<copy todir="distribution/dre-${version}-linux">
-			<fileset dir="distribution/common"/>
-		</copy>
-		<copy todir="distribution/dre-${version}-linux">
-			<fileset dir="distribution/common-linux"/>
-		</copy>
-		<copy todir="distribution/dre-${version}-linux">
 			<fileset dir="distribution/dre-${version}-common"/>
+		</copy>
+		<copy todir="distribution/dre-${version}-linux">
+			<fileset dir="${dist.resources}/linux" erroronmissingdir="false"/>
+		</copy>
+		<copy todir="distribution/dre-${version}-linux/lib">
+			<fileset dir="lib" includes="swt-3.7.1-gtk-*.jar"/>
 		</copy>
 		<jar destfile="distribution/dre-${version}-linux/dre.app.linux.x86.jar" manifest="manifest/dre.app.linux.x86.manifest">
 			<fileset dir="bin" includes="jp/thisnor/dre/app/**"/>
@@ -170,6 +184,9 @@
 	</target>
 	<target name="clean">
 		<delete dir="bin"/>
-		<delete file="packages/**/*.class"/>
+		<delete dir="distribution"/>
+		<delete>
+			<fileset dir="packages" includes="**/*.class"/>
+		</delete>
 	</target>
 </project>
