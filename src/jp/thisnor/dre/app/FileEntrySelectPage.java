@@ -30,7 +30,7 @@ public class FileEntrySelectPage extends DREPage {
 		;
 
 	private static final String
-		DEFAULT_EXTENSION_FILTER = ".*\\.(?i:png|jpe?g|gif|bmp)";
+		DEFAULT_EXTENSION_FILTER = ".*\\.(?i:png|jpe?g|gif|bmp|webp)";
 
 	private DREFrame frame;
 	private PreferenceStore prefs;

@@ -7,7 +7,9 @@ import java.io.PrintStream;
 
 public class Application {
 	public static String APP_NAME = "DRE Similar Images Detector";
-	public static String VERSION = "1.0.2";
+	// フォーク元の1.0.2に、このフォークでの改変を表すサフィックスを付けたもの。
+	// 配布物のフォルダー名に使う build.xml の version もあわせて書き換える
+	public static String VERSION = "1.0.2 [webp mod 1]";
 
 	public static void main(String[] args) {
 		if (args.length == 0) {
