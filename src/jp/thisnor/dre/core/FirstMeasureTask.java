@@ -27,7 +27,7 @@ public class FirstMeasureTask implements Runnable {
 				entry.firstDistance = measurer.measure(firstEntry.data, entry.data, Integer.MAX_VALUE);
 			} catch (Exception e) {
 				e.printStackTrace();
-				logger.log(String.format("%s: %s (%s)", entry.fileEntry.getPath(), e.getClass(), e.getLocalizedMessage()));
+				logger.log(String.format("%s: %s", entry.fileEntry.getPath(), ExceptionDescriber.describe(e)));
 			}
 			if (Thread.interrupted()) return;
 		}

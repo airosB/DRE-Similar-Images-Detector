@@ -22,7 +22,7 @@ public class LoadTask implements Runnable {
 			try {
 				entry.data = measurer.convert(entry.fileEntry);
 			} catch (Exception e) {
-				logger.log(String.format("%s: %s (%s)", entry.fileEntry.getPath(), e.getClass(), e.getLocalizedMessage()));
+				logger.log(String.format("%s: %s", entry.fileEntry.getPath(), ExceptionDescriber.describe(e)));
 			}
 			if (Thread.interrupted()) return;
 		}

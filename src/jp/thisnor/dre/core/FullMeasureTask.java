@@ -58,9 +58,9 @@ public class FullMeasureTask implements Runnable {
 					} catch (Exception e) {
 						e.printStackTrace();
 						logger.log(String.format(
-								"%s, %s: %s (%s)",
+								"%s, %s: %s",
 								tarEntry.fileEntry.getPath(), stEntry.fileEntry.getPath(),
-								e.getClass(), e.getLocalizedMessage()));
+								ExceptionDescriber.describe(e)));
 						continue;
 					}
 				}

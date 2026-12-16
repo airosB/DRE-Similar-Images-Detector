@@ -14,6 +14,8 @@
 ### オリジナルからの変更範囲
 
 - webp画像を読めるようにした（[webpの読み込み](#webpの読み込み)）。対象の拡張子の既定値に `webp` を加え、TwelveMonkeys ImageIOのjarとライセンス文を追加した。
+- CMYKのJPEGを読めるようにした（[CMYKのJPEGの読み込み](#cmykのjpegの読み込み)）。TwelveMonkeys ImageIOのJPEGプラグインのjarを追加した。
+- 画像の読み込みや比較に失敗したときのログに、元の例外のクラスとメッセージも出すようにした（`ExceptionDescriber`）。
 - Windows上でビルドできるようにした（[ビルド](#ビルド)）。`build.ps1` を追加し、`build.xml`、`.classpath`、`manifest\` を書き換えた。
 - 元のリポジトリに無かったアイコンと配布物の材料を、SourceForgeで配布されていた1.0.2のWindows版から取り出して追加した（`res\icon\`、`dist-resources\`）。
 - バージョンの表記を変えた（`Application.VERSION`、`build.xml` の `version`）。
@@ -96,6 +98,12 @@ JDKのImageIOとSWT 3.7.1はwebpを読めないため、[TwelveMonkeys ImageIO](
 ImageIOのプラグインとして登録されるので、比較パッケージと画像サイズの取得はそのままwebpを読める。プレビューとファイル一覧の画像情報はSWTで読んでいるため、SWTが読めない形式のときはImageIOで読んでSWTの形式に変換する（`ImageUtils.loadImage`）。
 
 バージョンを上げるときは、`lib\` のjar、`manifest\dre.app.*.manifest` の `Class-Path`、`.classpath`、`license\twelvemonkeys-*\`、`build.xml` のライセンス文のコピーをまとめて書き換える。
+
+## CMYKのJPEGの読み込み
+
+Photoshopなどで保存した、色をCMYKやYCCKで持つJPEGは、Java 8のImageIOでは `javax.imageio.IIOException: Incompatible color conversion` になり読めない。比較パッケージでは `Failed in reading` のエラーになっていた。
+
+このため、TwelveMonkeys ImageIO 3.15.3のJPEGプラグイン `imageio-jpeg` を `lib\` に入れている。Maven Centralから取得してSHA-1を照合した。依存するjarはwebpプラグインと同じで、追加はこの1つだけである。ImageIOに登録されると、JDK標準のJPEGリーダーより優先して使われ、埋め込まれたICCプロファイルを使ってRGBに変換する。
 
 ## 既知の差分と制限
 
