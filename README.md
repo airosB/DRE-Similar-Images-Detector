@@ -20,6 +20,7 @@
 - LLSとpixeldupのキャッシュの読み書きを作り直した（[キャッシュ](#キャッシュ)）。以前のキャッシュはそのまま使える。
 - 読み込みと比較を行うスレッドの優先度を「通常以下」にした（`WholeTask.WORKER_THREAD_PRIORITY`）。読み込み中も、ほかのアプリの操作が先に動くようにするため。プロセスの優先度は変えていない。
 - 画像の読み込みや比較に失敗したときのログに、元の例外のクラスとメッセージも出すようにした（`ExceptionDescriber`）。
+- 結果の画面のファイルの一覧で、右クリックから「含まれるフォルダを開く」を選べるようにした（`SimilarEntrySelectPage.openContainingFolder`）。Explorerが開き、そのファイルが選択された状態になる。zipの中のファイルでは、zipファイルが選択される。macOSでは `open -R` で同じように開き、Linuxではフォルダーを開くだけになる。macOSとLinuxでは試していない。
 - Windows上でビルドできるようにした（[ビルド](#ビルド)）。`build.ps1` を追加し、`build.xml`、`.classpath`、`manifest\` を書き換えた。
 - 元のリポジトリに無かったアイコンと配布物の材料を、SourceForgeで配布されていた1.0.2のWindows版から取り出して追加した（`res\icon\`、`dist-resources\`）。
 - バージョンの表記を変えた（`Application.VERSION`、`build.xml` の `version`）。

@@ -32,6 +32,11 @@ public class ZippedFileEntry implements FileEntry {
 		return file.getPath() + File.separator + pathInZip;
 	}
 
+	/** このエントリを格納しているアーカイブファイルそのものを返す。 */
+	public File getArchiveFile() {
+		return file;
+	}
+
 	public String getName() {
 		if (name == null) {
 			int sepPos = Math.max(pathInZip.lastIndexOf('/', pathInZip.length() - 2), pathInZip.lastIndexOf('\\', pathInZip.length() - 2));

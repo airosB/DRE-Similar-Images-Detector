@@ -1,6 +1,7 @@
 package jp.thisnor.dre.app;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -14,6 +15,7 @@ import jp.thisnor.dre.core.Messages;
 import jp.thisnor.dre.core.NormalFileEntry;
 import jp.thisnor.dre.core.SimilarEntry;
 import jp.thisnor.dre.core.SimilarGroup;
+import jp.thisnor.dre.core.ZippedFileEntry;
 
 import org.eclipse.jface.viewers.ColumnWeightData;
 import org.eclipse.jface.viewers.TableLayout;
@@ -22,6 +24,8 @@ import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.events.KeyAdapter;
 import org.eclipse.swt.events.KeyEvent;
 import org.eclipse.swt.events.KeyListener;
+import org.eclipse.swt.events.MenuAdapter;
+import org.eclipse.swt.events.MenuEvent;
 import org.eclipse.swt.events.SelectionAdapter;
 import org.eclipse.swt.events.SelectionEvent;
 import org.eclipse.swt.events.SelectionListener;
@@ -30,6 +34,8 @@ import org.eclipse.swt.layout.FormLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Menu;
+import org.eclipse.swt.widgets.MenuItem;
 import org.eclipse.swt.widgets.MessageBox;
 import org.eclipse.swt.widgets.TabFolder;
 import org.eclipse.swt.widgets.TabItem;
@@ -97,6 +103,7 @@ class SimilarEntrySelectPage extends DREPage {
 			distColumn.setText(messages.getString("SimilarEntrySelectPage.FILE_TABLE.COLUMN.DISTANCE"));
 		}
 		fileEntryTable.setHeaderVisible(true);
+		fileEntryTable.setMenu(createTableMenu(fileEntryTable));
 
 		fileEntryLabel.setLayoutData(new FormDataBuilder().left(0).top(0).build());
 		fileEntryControlLabel.setLayoutData(new FormDataBuilder().right(100).top(0).build());
@@ -120,6 +127,7 @@ class SimilarEntrySelectPage extends DREPage {
 			distColumn.setText(messages.getString("SimilarEntrySelectPage.SIMILAR_TABLE.COLUMN.DISTANCE"));
 		}
 		similarEntryTable.setHeaderVisible(true);
+		similarEntryTable.setMenu(createTableMenu(similarEntryTable));
 		similarEntryTable.addSelectionListener(SIMILAR_TABLE_SELECTION_LISTENER);
 		similarEntryTable.addKeyListener(SIMILAR_TABLE_KEY_LISTENER);
 		similarEntryTable.addKeyListener(COMMON_TABLE_KEY_LISTENER);
@@ -212,6 +220,65 @@ class SimilarEntrySelectPage extends DREPage {
 		for (TableItem item : similarEntryTable.getItems()) {
 			FileEntry fileEntry = (FileEntry)item.getData();
 			item.setChecked(checkedFileSet.contains(fileEntry));
+		}
+	}
+
+	private Menu createTableMenu(final Table table) {
+		Menu menu = new Menu(table.getShell(), SWT.POP_UP);
+		final MenuItem openFolderItem = new MenuItem(menu, SWT.PUSH);
+		openFolderItem.setText(messages.getString("SimilarEntrySelectPage.CONTEXT_MENU.OPEN_CONTAINING_FOLDER"));
+		openFolderItem.addSelectionListener(new SelectionAdapter() {
+			@Override
+			public void widgetSelected(SelectionEvent event) {
+				FileEntry fileEntry = getSelectedFileEntry(table);
+				if (fileEntry != null) openContainingFolder(fileEntry);
+			}
+		});
+		menu.addMenuListener(new MenuAdapter() {
+			@Override
+			public void menuShown(MenuEvent event) {
+				openFolderItem.setEnabled(getSelectedFileEntry(table) != null);
+			}
+		});
+		return menu;
+	}
+
+	/** 上の表では行のデータが SimilarGroup、下の表では FileEntry になっているので、どちらからも FileEntry を取り出す。 */
+	private static FileEntry getSelectedFileEntry(Table table) {
+		int index = table.getSelectionIndex();
+		if (index < 0) return null;
+		Object data = table.getItem(index).getData();
+		if (data instanceof SimilarGroup) return ((SimilarGroup)data).getFileEntry();
+		if (data instanceof FileEntry) return (FileEntry)data;
+		return null;
+	}
+
+	/**
+	 * ファイルのあるフォルダをファイルマネージャーで開き、そのファイルを選択した状態にする。
+	 * アーカイブ内のファイルのときは、アーカイブファイルそのものを選択する。
+	 */
+	private static void openContainingFolder(FileEntry fileEntry) {
+		File file = (fileEntry instanceof ZippedFileEntry)
+			? ((ZippedFileEntry)fileEntry).getArchiveFile()
+			: new File(fileEntry.getPath());
+		file = file.getAbsoluteFile();
+		String platform = SWT.getPlatform();
+		ProcessBuilder pb;
+		if ("win32".equals(platform)) {
+			// パスに空白やカンマが含まれていても1つのパスとして渡るよう、引用符で囲んでおく。
+			// 引用符で始まり引用符で終わる引数は、ProcessBuilder 側でそれ以上囲まれない。
+			pb = new ProcessBuilder("explorer.exe", "/select,", "\"" + file.getPath() + "\"");
+		} else if ("cocoa".equals(platform) || "carbon".equals(platform)) {
+			pb = new ProcessBuilder("open", "-R", file.getPath());
+		} else {
+			// Linux ではファイルを選択した状態で開く共通の手段がないため、フォルダを開くだけにとどめる。
+			File parent = file.getParentFile();
+			pb = new ProcessBuilder("xdg-open", (parent != null ? parent : file).getPath());
+		}
+		try {
+			pb.start();
+		} catch (IOException e) {
+			e.printStackTrace();
 		}
 	}
 
