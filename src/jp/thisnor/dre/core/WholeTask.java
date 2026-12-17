@@ -22,6 +22,9 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 
 	private volatile List<SimilarGroup> simGroupList;
 
+	// 途中で止めたときや失敗したときにも、比較パッケージのdisposeを1回だけ呼ぶための印
+	private boolean measurerInitialized, measurerDisposed;
+
 	private static final Comparator<MeasureEntry> MEASURE_ENTRY_COMPARATOR = new Comparator<MeasureEntry>() {
 		@Override
 		public int compare(MeasureEntry o1, MeasureEntry o2) {
@@ -62,6 +65,24 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 	}
 
 	public List<SimilarGroup> call() throws DREException, InterruptedException {
+		MeasureLog.attach(logger, locale);
+		try {
+			return runTask();
+		} finally {
+			// 途中で止めたときや失敗したときも、保存待ちのキャッシュなどを比較パッケージに片付けさせる
+			if (measurerInitialized && !measurerDisposed) {
+				measurerDisposed = true;
+				try {
+					mpack.getHandler().dispose();
+				} catch (RuntimeException e) {
+					logger.log(ExceptionDescriber.describe(e));
+				}
+			}
+			MeasureLog.detach();
+		}
+	}
+
+	private List<SimilarGroup> runTask() throws DREException, InterruptedException {
 		Messages messages = new Messages("jp.thisnor.dre.core.lang", locale, this.getClass().getClassLoader());
 
 		if (mpack == null) throw new DREException(messages.getString("WholeTask.MEASURER_NOT_SPECIFIED"));
@@ -126,6 +147,7 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 
 		// Init
 		measurer.init(mpack);
+		measurerInitialized = true;
 		if (profiler != null) {
 			profiler.phase("measurer-init", System.nanoTime() - phaseStart);
 			phaseStart = System.nanoTime();
@@ -261,6 +283,7 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 		Collections.sort(simGroupList, SimilarGroup.FIRST_DISTANCE_COMPARATOR);
 
 		// Dispose
+		measurerDisposed = true;
 		measurer.dispose();
 		for (MeasureEntry entry : targetEntryList) {
 			entry.data = null;

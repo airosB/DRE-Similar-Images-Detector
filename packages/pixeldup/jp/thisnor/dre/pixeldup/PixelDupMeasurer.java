@@ -11,40 +11,29 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.security.MessageDigest;
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
-import java.util.Queue;
-import java.util.concurrent.ConcurrentLinkedQueue;
 
 import jp.thisnor.dre.core.FileEntry;
 import jp.thisnor.dre.core.ImageDecoder;
 import jp.thisnor.dre.core.LoadProfiler;
+import jp.thisnor.dre.core.MeasureCache;
 import jp.thisnor.dre.core.Measurer;
 import jp.thisnor.dre.core.MeasurerPackage;
 
 public class PixelDupMeasurer implements Measurer {
-	private static final File CACHE_DIR = new File("cache");
 	private static final File CACHE_FILE = new File("cache/jp.thisnor.dre.pixeldup.cache.sqlite3");
 	private static final String TABLE_NAME = "pixeldup_cache";
 
 	private volatile String algorithm;
-	private volatile boolean useCache;
-
-	private Queue<CacheEntry> storeCacheQueue;
-	private static final int PREF_QUEUE_SIZE = 64;
+	// キャッシュを使わないとき、または開けなかったときはnullになる
+	private volatile MeasureCache cache;
 
 	@Override
 	public void init(MeasurerPackage mpack) {
 		algorithm = mpack.getOptionMap().get("hashAlgorithm").getValue();
-		useCache = mpack.getOptionMap().get("useCache").getValue().equals(mpack.getLocalizedMessage("OPTION_USECACHE_TRUE"));
-		if (useCache) {
-			initDB();
-			storeCacheQueue = new ConcurrentLinkedQueue<CacheEntry>();
-		}
+		boolean useCache = mpack.getOptionMap().get("useCache").getValue().equals(mpack.getLocalizedMessage("OPTION_USECACHE_TRUE"));
+		// 前回の実行のキャッシュが閉じられずに残っていたら閉じる
+		if (cache != null) cache.close();
+		cache = useCache ? MeasureCache.open(CACHE_FILE, TABLE_NAME, "hash") : null;
 	}
 
 	@Override
@@ -52,10 +41,11 @@ public class PixelDupMeasurer implements Measurer {
 		// 読み込み工程の計測。計測していないときはtが0のままで、lapは何もしない
 		long t = LoadProfiler.now();
 
-		if (useCache) {
-			PixelDupData data = loadCache(fileEntry);
+		MeasureCache cache = this.cache;
+		if (cache != null) {
+			byte[] hash = cache.get(fileEntry);
 			t = LoadProfiler.lap("cache-lookup", t);
-			if (data != null) return data;
+			if (hash != null) return new PixelDupData(hash);
 		}
 
 		BufferedImage srcImage = null;
@@ -99,12 +89,8 @@ public class PixelDupMeasurer implements Measurer {
 		PixelDupData data = new PixelDupData(hash);
 		t = LoadProfiler.lap("hash", t);
 
-		if (useCache) {
-//			storeCache(entry, data);
-			storeCacheQueue.offer(new CacheEntry(fileEntry, data));
-			if (storeCacheQueue.size() >= PREF_QUEUE_SIZE) {
-				storeCaches();
-			}
+		if (cache != null) {
+			cache.put(fileEntry, data.hash);
 			LoadProfiler.lap("cache-store", t);
 		}
 
@@ -127,103 +113,8 @@ public class PixelDupMeasurer implements Measurer {
 
 	@Override
 	public void dispose() {
-		if (useCache) {
-			storeCaches();
-		}
-	}
-
-	private void initDB() {
-		try {
-			Class.forName("org.sqlite.JDBC");
-
-			if (!CACHE_DIR.exists()) {
-				CACHE_DIR.mkdirs();
-			}
-			Connection conn = null;
-			try {
-				conn = DriverManager.getConnection("jdbc:sqlite:" + CACHE_FILE.getPath());
-				Statement stat = conn.createStatement();
-				stat.execute("CREATE TABLE IF NOT EXISTS " + TABLE_NAME + "(name TEXT, date INTEGER, hash BLOB);");
-				stat.execute("CREATE INDEX IF NOT EXISTS id_date_size on " + TABLE_NAME + "(name, date);");
-				conn.close();
-			} finally {
-				try {
-					if (conn != null) conn.close();
-				} catch (SQLException e) {}
-			}
-		} catch (Exception e) {
-			useCache = false;
-		}
-	}
-
-	private PixelDupData loadCache(FileEntry entry) {
-		Connection conn = null;
-		try {
-			conn = DriverManager.getConnection("jdbc:sqlite:" + CACHE_FILE.getPath());
-			Statement stat = conn.createStatement();
-			ResultSet res = stat.executeQuery(String.format(
-					"SELECT hash FROM %s WHERE name = \"%s\" AND date = %d;",
-					TABLE_NAME, entry.getPath(), entry.getLastModified()));
-			if (!res.next()) return null;
-			byte[] hash = res.getBytes(1);
-			if (res.next()) return null;
-			return new PixelDupData(hash);
-		} catch (SQLException e) {
-			return null;
-		} finally {
-			try {
-				if (conn != null) conn.close();
-			} catch (SQLException e) {}
-		}
-	}
-/*
-	private void storeCache(FileEntry entry, PixelDupData data) {
-		Connection conn = null;
-		try {
-			conn = DriverManager.getConnection("jdbc:sqlite:" + CACHE_FILE.getPath());
-			PreparedStatement stat = conn.prepareStatement("INSERT INTO " + TABLE_NAME + " VALUES(" + entry.getLastModified() + ", " + entry.getSize() + ", ?);");
-			stat.setBytes(1, data.hash);
-			stat.execute();
-		} catch (SQLException e) {
-		} finally {
-			try {
-				if (conn != null) conn.close();
-			} catch (SQLException e) {}
-		}
-	}
-*/
-	private void storeCaches() {
-		Connection conn = null;
-		try {
-			conn = DriverManager.getConnection("jdbc:sqlite:" + CACHE_FILE.getPath());
-			conn.setAutoCommit(false);
-			CacheEntry cacheEntry = null;
-			while ((cacheEntry = storeCacheQueue.poll()) != null) {
-				String statStr = String.format(
-						"INSERT INTO %s VALUES(\"%s\", %d, ?);",
-						TABLE_NAME,
-						cacheEntry.fileEntry.getPath(),
-						cacheEntry.fileEntry.getLastModified());
-				PreparedStatement stat = conn.prepareStatement(statStr);
-				stat.setBytes(1, cacheEntry.data.hash);
-				stat.executeUpdate();
-			}
-			conn.commit();
-		} catch (SQLException e) {
-			e.printStackTrace();
-		} finally {
-			try {
-				if (conn != null) conn.close();
-			} catch (SQLException e) {}
-		}
-	}
-
-	private static class CacheEntry {
-		private final FileEntry fileEntry;
-		private final PixelDupData data;
-		private CacheEntry(FileEntry fileEntry, PixelDupData data) {
-			this.fileEntry = fileEntry;
-			this.data = data;
-		}
+		MeasureCache cache = this.cache;
+		this.cache = null;
+		if (cache != null) cache.close();
 	}
 }
