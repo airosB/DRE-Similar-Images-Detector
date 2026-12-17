@@ -77,6 +77,40 @@ cd distribution\dre-1.0.2-webpmod1-win32
 ..\..\.tools\jdk8u514-b01\bin\java.exe -jar dre.app.win32.x64.jar --package=pixeldup C:\path\to\images
 ```
 
+### 読み込みの計測
+
+画像の読み込みにかかった時間の内訳を、ログに出せる（`jp.thisnor.dre.core.LoadProfiler`）。システムプロパティの `dre.loadProfile` を `true` にするか、環境変数の `DRE_LOAD_PROFILE` を `1` にすると有効になる。読み込みが終わったところで、`[load-profile]` で始まる行がまとめて出る。比較の工程は計測しない。
+
+```powershell
+cd distribution\dre-1.0.2-webpmod1-win32
+..\..\.tools\jdk8u514-b01\bin\java.exe -Ddre.loadProfile=true -jar dre.app.win32.x64.jar --package=lls --num-threads=8 C:\path\to\images
+```
+
+コンソールから実行するときは、スレッド数の既定が1になる。GUIと比べるときは `--num-threads=` でそろえる。GUIで計測するときは、環境変数を設定したPowerShellから `dre.x64.exe` を起動する。この場合、ログはGUIのログ欄に出る。
+
+```powershell
+$env:DRE_LOAD_PROFILE = '1'
+.\dre.x64.exe
+```
+
+出る行は次のとおり。
+
+| 行 | 内容 |
+| --- | --- |
+| `phases` | 工程ごとの経過時間。`resolve-path` はファイルの列挙、`measurer-init` はキャッシュのデータベースの準備、`load-target` と `load-storage` は画像の読み込み |
+| `per file` | 1枚あたりの所要時間の合計、平均、パーセンタイル、最大 |
+| `stage` | 比較パッケージの処理ごとの回数、合計、平均、最大と、1枚あたりの所要時間の合計に対する割合 |
+| `parallelism` | `busy/wall` は読み込み中に平均で何スレッドが動いていたか。`cpu/busy` は動いていた時間のうちCPUを使っていた割合で、低いほどI/Oやロックを待っている |
+| `thread` | スレッドごとの枚数、処理時間、CPU時間、経過時間 |
+| `throughput` | 読んだバイト数とデコードした画素数、それぞれの1秒あたりの量 |
+| `memory` | 読み込み中のGCの回数と時間、ヒープの最大使用量 |
+| `imageio` | ImageIOが一時ファイルを使う設定か、その置き場所 |
+| `slowest files` | 時間のかかった上位10件と、その処理ごとの内訳 |
+
+処理（`stage`）の名前は比較パッケージの中で付けている。LLSとpixeldupでは、`cache-lookup`（キャッシュの検索）、`open`（ファイルを開く）、`decode`（ImageIOでのデコード）、`cache-store`（キャッシュへの書き込み）が共通で、そのほかにLLSは `grayscale` と `reduce`、pixeldupは `to-bgr` と `hash` がある。`decode.read` は `decode` の中でファイルから読むのを待っていた時間で、`decode` に含まれる。回数はファイルの数ではなく、読み込みの呼び出しの回数になる。
+
+キャッシュに当たったファイルは、`cache-lookup` だけで終わる。2回目以降の実行で内訳を見るときは、キャッシュを使わない設定にするか、`cache\` を消してから実行する。最後の64件未満のキャッシュの書き込みは、比較が終わったあとに行うため計測に含まれない。
+
 ## ファイル構成
 
 | パス | 内容 |

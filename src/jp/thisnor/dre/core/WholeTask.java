@@ -57,6 +57,10 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 
 		t0 = System.nanoTime();
 
+		// 読み込み工程の計測。無効のときは null になる
+		LoadProfiler profiler = LoadProfiler.start(numThreads);
+		long phaseStart = System.nanoTime();
+
 		// Generate MeasureEntry
 		List<MeasureEntry> targetEntryList = new ArrayList<MeasureEntry>();
 		List<MeasureEntry> storageEntryList = null;
@@ -93,8 +97,19 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 			throw new DREException(messages.getString("WholeTask.EMPTY_STORAGE"));
 		}
 
+		int numTargetFiles = targetEntryList.size();
+		int numStorageFiles = targetEntryList != storageEntryList ? storageEntryList.size() : -1;
+		if (profiler != null) {
+			profiler.phase("resolve-path", System.nanoTime() - phaseStart);
+			phaseStart = System.nanoTime();
+		}
+
 		// Init
 		measurer.init(mpack);
+		if (profiler != null) {
+			profiler.phase("measurer-init", System.nanoTime() - phaseStart);
+			phaseStart = System.nanoTime();
+		}
 
 		// Load
 		int fullFileCount = targetEntryList.size() + (targetEntryList.size() == storageEntryList.size() ? 0 : storageEntryList.size());
@@ -114,6 +129,10 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 				throw e;
 			}
 		}
+		if (profiler != null) {
+			profiler.phase("load-target", System.nanoTime() - phaseStart);
+			phaseStart = System.nanoTime();
+		}
 		if (targetEntryList != storageEntryList) {
 			executor = Executors.newFixedThreadPool(numThreads);
 			counter = new SynchronizedCounter();
@@ -128,6 +147,9 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 			} catch (InterruptedException e) {
 				executor.shutdownNow();
 				throw e;
+			}
+			if (profiler != null) {
+				profiler.phase("load-storage", System.nanoTime() - phaseStart);
 			}
 		}
 		logger.progressLoad(1, 1);
@@ -151,6 +173,7 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 
 		t1 = System.nanoTime();
 		logger.log(String.format(messages.getString("WholeTask.FINISHED_LOADING"), (double)((t1 - t0) / 1000000) / 1000.0));
+		if (profiler != null) profiler.finish(logger, numTargetFiles, numStorageFiles);
 		t0 = System.nanoTime();
 
 		// First-measure

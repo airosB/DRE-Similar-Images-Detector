@@ -20,6 +20,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import javax.imageio.ImageIO;
 
 import jp.thisnor.dre.core.FileEntry;
+import jp.thisnor.dre.core.LoadProfiler;
 import jp.thisnor.dre.core.Measurer;
 import jp.thisnor.dre.core.MeasurerPackage;
 
@@ -59,9 +60,13 @@ public class LLSMeasurer implements Measurer {
 
 	@Override
 	public Object convert(FileEntry fileEntry) throws Exception {
+		/* 読み込み工程の計測。計測していないときは t が 0 のままで、lap は何もしない */
+		long t = LoadProfiler.now();
+
 		if (useCache) {
 			/* キャッシュが存在すれば、それを利用する */
 			byte[] data = loadCache(fileEntry);
+			t = LoadProfiler.lap("cache-lookup", t);
 			if (data != null) return data;
 		}
 
@@ -69,7 +74,8 @@ public class LLSMeasurer implements Measurer {
 		BufferedImage srcImage = null;
 		InputStream in = null;
 		try {
-			in = fileEntry.open();
+			in = LoadProfiler.wrap(fileEntry.open(), "decode.read");
+			t = LoadProfiler.lap("open", t);
 			srcImage = ImageIO.read(in);
 		} catch (IOException e) {
 			throw new IOException(String.format("Failed in reading: %s", fileEntry.getPath()), e);
@@ -77,6 +83,7 @@ public class LLSMeasurer implements Measurer {
 			try {
 				if (in != null) in.close();
 			} catch (IOException e) {}
+			t = LoadProfiler.lap("decode", t);
 		}
 		if (srcImage == null) {
 			throw new IOException(String.format("Failed in reading: %s", fileEntry.getPath()));
@@ -84,6 +91,7 @@ public class LLSMeasurer implements Measurer {
 
 		int srcWidth = srcImage.getWidth();
 		int srcHeight = srcImage.getHeight();
+		LoadProfiler.imageSize(srcWidth, srcHeight);
 
 		/* グレースケール化 */
 		BufferedImage dstImage = new BufferedImage(srcWidth, srcHeight, BufferedImage.TYPE_BYTE_GRAY);
@@ -98,6 +106,7 @@ public class LLSMeasurer implements Measurer {
 
 		byte[] pixels = new byte[srcWidth * srcHeight];
 		dstImage.getRaster().getDataElements(0, 0, srcWidth, srcHeight, pixels);
+		t = LoadProfiler.lap("grayscale", t);
 
 		/* スケーリング */
 		/* 幅圧縮 */
@@ -163,6 +172,7 @@ public class LLSMeasurer implements Measurer {
 
 		/* データオブジェクトを生成 */
 		byte[] data = Arrays.copyOf(pixels, 64);
+		t = LoadProfiler.lap("reduce", t);
 
 		if (useCache) {
 			/* キャッシュに保存する */
@@ -170,6 +180,7 @@ public class LLSMeasurer implements Measurer {
 			if (storeCacheQueue.size() >= PREF_QUEUE_SIZE) {
 				storeCaches();
 			}
+			LoadProfiler.lap("cache-store", t);
 		}
 
 		return data;

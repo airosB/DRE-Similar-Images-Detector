@@ -23,6 +23,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import javax.imageio.ImageIO;
 
 import jp.thisnor.dre.core.FileEntry;
+import jp.thisnor.dre.core.LoadProfiler;
 import jp.thisnor.dre.core.Measurer;
 import jp.thisnor.dre.core.MeasurerPackage;
 
@@ -49,15 +50,20 @@ public class PixelDupMeasurer implements Measurer {
 
 	@Override
 	public Object convert(FileEntry fileEntry) throws Exception {
+		// 読み込み工程の計測。計測していないときは t が 0 のままで、lap は何もしない
+		long t = LoadProfiler.now();
+
 		if (useCache) {
 			PixelDupData data = loadCache(fileEntry);
+			t = LoadProfiler.lap("cache-lookup", t);
 			if (data != null) return data;
 		}
 
 		BufferedImage srcImage = null;
 		InputStream in = null;
 		try {
-			in = fileEntry.open();
+			in = LoadProfiler.wrap(fileEntry.open(), "decode.read");
+			t = LoadProfiler.lap("open", t);
 			srcImage = ImageIO.read(in);
 		} catch (IOException e) {
 			throw new IOException(String.format("Failed to read image file: %s.", fileEntry.getPath()), e);
@@ -65,10 +71,12 @@ public class PixelDupMeasurer implements Measurer {
 			try {
 				if (in != null) in.close();
 			} catch (IOException e) {}
+			t = LoadProfiler.lap("decode", t);
 		}
 		if (srcImage == null) {
 			throw new IOException(String.format("Failed to read image file: %s.", fileEntry.getPath()));
 		}
+		LoadProfiler.imageSize(srcImage.getWidth(), srcImage.getHeight());
 
 		ColorModel cm = srcImage.getColorModel();
 		SampleModel sm = srcImage.getSampleModel();
@@ -83,12 +91,14 @@ public class PixelDupMeasurer implements Measurer {
 		}
 		byte[] srcPixelBytes = new byte[srcImage.getWidth() * srcImage.getHeight() * ((ComponentSampleModel)srcImage.getSampleModel()).getPixelStride()];
 		srcImage.getRaster().getDataElements(0, 0, srcImage.getWidth(), srcImage.getHeight(), srcPixelBytes);
+		t = LoadProfiler.lap("to-bgr", t);
 
 		MessageDigest md = MessageDigest.getInstance(algorithm);
 		md.update(srcPixelBytes);
 		byte[] hash = md.digest();
 
 		PixelDupData data = new PixelDupData(hash);
+		t = LoadProfiler.lap("hash", t);
 
 		if (useCache) {
 //			storeCache(entry, data);
@@ -96,6 +106,7 @@ public class PixelDupMeasurer implements Measurer {
 			if (storeCacheQueue.size() >= PREF_QUEUE_SIZE) {
 				storeCaches();
 			}
+			LoadProfiler.lap("cache-store", t);
 		}
 
 		return data;

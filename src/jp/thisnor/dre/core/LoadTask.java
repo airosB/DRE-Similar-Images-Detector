@@ -16,15 +16,27 @@ public class LoadTask implements Runnable {
 	}
 
 	public void run() {
-		int index;
-		while ((index = counter.countup()) < entryList.size()) {
-			MeasureEntry entry = entryList.get(index);
-			try {
-				entry.data = measurer.convert(entry.fileEntry);
-			} catch (Exception e) {
-				logger.log(String.format("%s: %s", entry.fileEntry.getPath(), ExceptionDescriber.describe(e)));
+		// 計測していないときは null になる
+		LoadProfiler profiler = LoadProfiler.current();
+		if (profiler != null) profiler.beginThread();
+		try {
+			int index;
+			while ((index = counter.countup()) < entryList.size()) {
+				MeasureEntry entry = entryList.get(index);
+				if (profiler != null) profiler.beginFile(entry.fileEntry);
+				boolean succeeded = false;
+				try {
+					entry.data = measurer.convert(entry.fileEntry);
+					succeeded = true;
+				} catch (Exception e) {
+					logger.log(String.format("%s: %s", entry.fileEntry.getPath(), ExceptionDescriber.describe(e)));
+				} finally {
+					if (profiler != null) profiler.endFile(succeeded);
+				}
+				if (Thread.interrupted()) return;
 			}
-			if (Thread.interrupted()) return;
+		} finally {
+			if (profiler != null) profiler.endThread();
 		}
 	}
 }
