@@ -4,6 +4,8 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Transparency;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -19,7 +21,12 @@ import jp.thisnor.dre.core.MeasurerPackage;
 public class LLSMeasurer implements Measurer {
 	/* キャッシュ保管場所 */
 	private static final File CACHE_FILE = new File("cache/jp.thisnor.dre.lls.cache.sqlite3");
-	private static final String TABLE_NAME = "tb_lls_cache";
+	/*
+	 * JPEGをDC成分から作るようにしてから、同じ画像でも以前と値が少し変わったので、以前の表（tb_lls_cache）とは別の表に保存する。
+	 * 以前の値と混ぜると、作り方の違う値どうしを比べることになるため。以前の表は消さずに残してある
+	 */
+	private static final String TABLE_NAME = "tb_lls_cache_v2";
+	private static final String INDEX_NAME = "id_lls_cache_v2";
 
 	/* キャッシュを使わないとき、または開けなかったときはnullになる */
 	private volatile MeasureCache cache;
@@ -34,7 +41,7 @@ public class LLSMeasurer implements Measurer {
 		boolean useCache = mpack.getOptionMap().get("useCache").getValue().equals(mpack.getLocalizedMessage("OPTION_USECACHE_TRUE"));
 		/* 前回の実行のキャッシュが閉じられずに残っていたら閉じる */
 		if (cache != null) cache.close();
-		cache = useCache ? MeasureCache.open(CACHE_FILE, TABLE_NAME, "data") : null;
+		cache = useCache ? MeasureCache.open(CACHE_FILE, TABLE_NAME, "data", INDEX_NAME) : null;
 
 		String distTypeStr = mpack.getOptionMap().get("distType").getValue();
 		distType = "Manhattan".equals(distTypeStr) ? 1 : "Chebyshev".equals(distTypeStr) ? 0 : 2;
@@ -54,42 +61,64 @@ public class LLSMeasurer implements Measurer {
 		}
 
 		/* イメージファイル読み込み */
-		BufferedImage srcImage = null;
+		byte[] bytes;
 		InputStream in = null;
 		try {
 			in = LoadProfiler.wrap(fileEntry.open(), "decode.read");
 			t = LoadProfiler.lap("open", t);
-			srcImage = ImageDecoder.read(in);
+			bytes = readAll(in);
 		} catch (IOException e) {
 			throw new IOException(String.format("Failed in reading: %s", fileEntry.getPath()), e);
 		} finally {
 			try {
 				if (in != null) in.close();
 			} catch (IOException e) {}
+		}
+
+		byte[] pixels;
+		int srcWidth, srcHeight;
+		long td = LoadProfiler.now();
+		JpegDcReader.Result dc = readDc(bytes);
+		if (dc != null) {
+			/* JPEGは、ブロックごとの平均の明るさ（DC成分）だけを読んだ縦横1/8の画像を、そのまま縮める */
+			LoadProfiler.lap("decode.dc", td);
 			t = LoadProfiler.lap("decode", t);
-		}
-		if (srcImage == null) {
-			throw new IOException(String.format("Failed in reading: %s", fileEntry.getPath()));
-		}
+			LoadProfiler.imageSize(dc.imageWidth, dc.imageHeight);
+			pixels = dc.pixels;
+			srcWidth = dc.width;
+			srcHeight = dc.height;
+		} else {
+			BufferedImage srcImage;
+			try {
+				srcImage = ImageDecoder.read(new ByteArrayInputStream(bytes));
+			} catch (IOException e) {
+				throw new IOException(String.format("Failed in reading: %s", fileEntry.getPath()), e);
+			} finally {
+				t = LoadProfiler.lap("decode", t);
+			}
+			if (srcImage == null) {
+				throw new IOException(String.format("Failed in reading: %s", fileEntry.getPath()));
+			}
 
-		int srcWidth = srcImage.getWidth();
-		int srcHeight = srcImage.getHeight();
-		LoadProfiler.imageSize(srcWidth, srcHeight);
+			srcWidth = srcImage.getWidth();
+			srcHeight = srcImage.getHeight();
+			LoadProfiler.imageSize(srcWidth, srcHeight);
 
-		/* グレースケール化 */
-		BufferedImage dstImage = new BufferedImage(srcWidth, srcHeight, BufferedImage.TYPE_BYTE_GRAY);
-		Graphics2D g2 = dstImage.createGraphics();
-		if (srcImage.getColorModel().getTransparency() != Transparency.OPAQUE) {
-			System.out.println(fileEntry.getName());
-			g2.setColor(Color.WHITE);
-			g2.fillRect(0, 0, srcWidth, srcHeight);
+			/* グレースケール化 */
+			BufferedImage dstImage = new BufferedImage(srcWidth, srcHeight, BufferedImage.TYPE_BYTE_GRAY);
+			Graphics2D g2 = dstImage.createGraphics();
+			if (srcImage.getColorModel().getTransparency() != Transparency.OPAQUE) {
+				System.out.println(fileEntry.getName());
+				g2.setColor(Color.WHITE);
+				g2.fillRect(0, 0, srcWidth, srcHeight);
+			}
+			g2.drawImage(srcImage, 0, 0, null);
+			g2.dispose();
+
+			pixels = new byte[srcWidth * srcHeight];
+			dstImage.getRaster().getDataElements(0, 0, srcWidth, srcHeight, pixels);
+			t = LoadProfiler.lap("grayscale", t);
 		}
-		g2.drawImage(srcImage, 0, 0, null);
-		g2.dispose();
-
-		byte[] pixels = new byte[srcWidth * srcHeight];
-		dstImage.getRaster().getDataElements(0, 0, srcWidth, srcHeight, pixels);
-		t = LoadProfiler.lap("grayscale", t);
 
 		/* スケーリング */
 		/* 幅圧縮 */
@@ -197,6 +226,27 @@ public class LLSMeasurer implements Measurer {
 		default:
 			throw new IllegalStateException();
 		}
+	}
+
+	/**
+	 * DC成分だけで読めるJPEGなら、その1/8の画像を返す。読めないときはnullを返し、呼び出し側は画像全体をデコードする。
+	 * 最初の成分が輝度でないもの（CMYKやRGBのJPEG）と、sRGB以外のICCプロファイルがあるものは、
+	 * ImageIOで読むと色が変換されて明るさが変わるので、対象にしない。
+	 */
+	private static JpegDcReader.Result readDc(byte[] bytes) {
+		if (!JpegDcReader.isLuminanceFirst(bytes)) return null;
+		if (!ImageDecoder.isUntaggedOrSRGB(bytes)) return null;
+		return JpegDcReader.read(bytes);
+	}
+
+	private static byte[] readAll(InputStream in) throws IOException {
+		ByteArrayOutputStream out = new ByteArrayOutputStream(1 << 20);
+		byte[] buf = new byte[1 << 16];
+		int r;
+		while ((r = in.read(buf)) >= 0) {
+			out.write(buf, 0, r);
+		}
+		return out.toByteArray();
 	}
 
 	@Override

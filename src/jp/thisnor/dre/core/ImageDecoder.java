@@ -145,6 +145,41 @@ public final class ImageDecoder {
 	 * そのときはSWTで読んでも同じ画像になる。そのほかに、一致を確かめたプロファイルも通す。
 	 * 断片の番号が欠けていたり重なっていたりするときは扱わない。
 	 */
+	/**
+	 * JPEGにICCプロファイルが無いか、あってもcanDecodeBySWTと同じ基準でsRGBとして扱えるかを返す。
+	 * このようなJPEGでは、ImageIOで読んだ画像の色はJPEGに保存されている値から変換されていない。
+	 * ヘッダーが読めないときはfalseを返す。
+	 */
+	public static boolean isUntaggedOrSRGB(byte[] b) {
+		List<int[]> iccChunks = null;
+		int i = 2;
+		while (i + 3 < b.length) {
+			if ((b[i] & 0xff) != 0xff) return false;
+			int marker = b[i + 1] & 0xff;
+			if (marker == 0xff) {
+				i++;
+				continue;
+			}
+			if (marker == 0xd8 || marker == 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+				i += 2;
+				continue;
+			}
+			if (marker == 0xd9) return false;
+			int len = ((b[i + 2] & 0xff) << 8) | (b[i + 3] & 0xff);
+			if (len < 2 || i + 2 + len > b.length) return false;
+			int body = i + 4;
+			if (marker == 0xe2 && startsWith(b, body, len - 2, ICC_SIGNATURE)) {
+				if (len - 2 < ICC_SIGNATURE.length() + 3) return false;
+				if (iccChunks == null) iccChunks = new ArrayList<int[]>();
+				int p = body + ICC_SIGNATURE.length() + 1;
+				iccChunks.add(new int[] { b[p] & 0xff, b[p + 1] & 0xff, p + 2, i + 2 + len - (p + 2) });
+			}
+			if (marker == 0xda) return iccChunks == null || isSRGBProfile(b, iccChunks);
+			i += 2 + len;
+		}
+		return false;
+	}
+
 	private static boolean isSRGBProfile(byte[] b, List<int[]> chunks) {
 		int count = chunks.get(0)[1];
 		if (count != chunks.size()) return false;

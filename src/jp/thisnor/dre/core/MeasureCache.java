@@ -56,8 +56,9 @@ public final class MeasureCache {
 	 *
 	 * @param table 表の名前
 	 * @param dataColumn データの列の名前
+	 * @param index パスと更新日時の索引の名前。SQLiteでは索引の名前はファイルの中で重ねられないので、表ごとに変える
 	 */
-	public static MeasureCache open(File file, String table, String dataColumn) {
+	public static MeasureCache open(File file, String table, String dataColumn, String index) {
 		Connection conn = null;
 		try {
 			Class.forName("org.sqlite.JDBC");
@@ -66,7 +67,7 @@ public final class MeasureCache {
 			conn = DriverManager.getConnection("jdbc:sqlite:" + file.getPath());
 			Statement stat = conn.createStatement();
 			stat.execute("CREATE TABLE IF NOT EXISTS " + table + "(name TEXT, date INTEGER, " + dataColumn + " BLOB);");
-			stat.execute("CREATE INDEX IF NOT EXISTS id_date_size ON " + table + "(name, date);");
+			stat.execute("CREATE INDEX IF NOT EXISTS " + index + " ON " + table + "(name, date);");
 			Map<String, Row> rows = new HashMap<String, Row>();
 			ResultSet res = stat.executeQuery("SELECT name, date, " + dataColumn + " FROM " + table + " ORDER BY rowid;");
 			while (res.next()) {

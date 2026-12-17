@@ -33,7 +33,7 @@ public class PixelDupMeasurer implements Measurer {
 		boolean useCache = mpack.getOptionMap().get("useCache").getValue().equals(mpack.getLocalizedMessage("OPTION_USECACHE_TRUE"));
 		// 前回の実行のキャッシュが閉じられずに残っていたら閉じる
 		if (cache != null) cache.close();
-		cache = useCache ? MeasureCache.open(CACHE_FILE, TABLE_NAME, "hash") : null;
+		cache = useCache ? MeasureCache.open(CACHE_FILE, TABLE_NAME, "hash", "id_date_size") : null;
 	}
 
 	@Override
