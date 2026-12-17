@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 
 public class WholeTask implements Callable<List<SimilarGroup>> {
@@ -27,6 +28,25 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 			return Integer.signum(o1.firstDistance - o2.firstDistance);
 		}
 	};
+
+	// 読み込みや比較を行うスレッドの優先度。CPUを使い切っても、ほかのアプリの操作が先に動くように下げておく。
+	// WindowsのJava（HotSpot）では、4がスレッドの優先度の「通常以下」（THREAD_PRIORITY_BELOW_NORMAL）になる
+	private static final int WORKER_THREAD_PRIORITY = 4;
+
+	/**
+	 * 優先度を下げたスレッドで動くスレッドプールを作る。スレッドの名前はExecutorsの既定と同じになる。
+	 */
+	private static ExecutorService newWorkerPool(int numThreads) {
+		final ThreadFactory base = Executors.defaultThreadFactory();
+		return Executors.newFixedThreadPool(numThreads, new ThreadFactory() {
+			@Override
+			public Thread newThread(Runnable r) {
+				Thread thread = base.newThread(r);
+				thread.setPriority(WORKER_THREAD_PRIORITY);
+				return thread;
+			}
+		});
+	}
 
 	public WholeTask(
 			List<String> targetList, List<String> storageList, PathFilter filter,
@@ -57,14 +77,14 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 
 		t0 = System.nanoTime();
 
-		// 読み込み工程の計測。無効のときは null になる
+		// 読み込み工程の計測。無効のときはnullになる
 		LoadProfiler profiler = LoadProfiler.start(numThreads);
 		long phaseStart = System.nanoTime();
 
 		// Generate MeasureEntry
 		List<MeasureEntry> targetEntryList = new ArrayList<MeasureEntry>();
 		List<MeasureEntry> storageEntryList = null;
-		executor = Executors.newFixedThreadPool(numThreads);
+		executor = newWorkerPool(numThreads);
 		if (storageList == targetList) {
 			storageEntryList = targetEntryList;
 			counter = new SynchronizedCounter();
@@ -114,7 +134,7 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 		// Load
 		int fullFileCount = targetEntryList.size() + (targetEntryList.size() == storageEntryList.size() ? 0 : storageEntryList.size());
 		{
-			executor = Executors.newFixedThreadPool(numThreads);
+			executor = newWorkerPool(numThreads);
 			counter = new SynchronizedCounter();
 			for (int i = 0; i < numThreads; i++) {
 				executor.submit(new LoadTask(targetEntryList, measurer, counter, logger));
@@ -134,7 +154,7 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 			phaseStart = System.nanoTime();
 		}
 		if (targetEntryList != storageEntryList) {
-			executor = Executors.newFixedThreadPool(numThreads);
+			executor = newWorkerPool(numThreads);
 			counter = new SynchronizedCounter();
 			for (int i = 0; i < numThreads; i++) {
 				executor.submit(new LoadTask(storageEntryList, measurer, counter, logger));
@@ -177,7 +197,7 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 		t0 = System.nanoTime();
 
 		// First-measure
-		executor = Executors.newFixedThreadPool(numThreads);
+		executor = newWorkerPool(numThreads);
 		counter = new SynchronizedCounter(1);
 		for (int i = 0; i < numThreads; i++) {
 			executor.submit(new FirstMeasureTask(targetEntryList, targetEntryList.get(0), measurer, counter, logger));
@@ -204,7 +224,7 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 		// Full-measure
 		int threshold = mpack.getOptionMap().containsKey("threshold") ?
 				Integer.parseInt(mpack.getOptionMap().get("threshold").getValue()) : Integer.MAX_VALUE;
-		executor = Executors.newFixedThreadPool(numThreads);
+		executor = newWorkerPool(numThreads);
 		counter = new SynchronizedCounter();
 		for (int i = 0; i < numThreads; i++) {
 			executor.submit(new FullMeasureTask(targetEntryList, storageEntryList, measurer, threshold, counter, logger));
@@ -226,7 +246,7 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 			if (mEntry.simList != null)
 				simGroupList.add(new SimilarGroup(mEntry.fileEntry, mEntry.simList));
 		}
-		executor = Executors.newFixedThreadPool(numThreads);
+		executor = newWorkerPool(numThreads);
 		counter = new SynchronizedCounter();
 		for (int i = 0; i < numThreads; i++) {
 			executor.submit(new SortSimilarListTask(simGroupList, counter));

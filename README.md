@@ -15,12 +15,15 @@
 
 - webp画像を読めるようにした（[webpの読み込み](#webpの読み込み)）。対象の拡張子の既定値に `webp` を加え、TwelveMonkeys ImageIOのjarとライセンス文を追加した。
 - CMYKのJPEGを読めるようにした（[CMYKのJPEGの読み込み](#cmykのjpegの読み込み)）。TwelveMonkeys ImageIOのJPEGプラグインのjarを追加した。
+- プログレッシブJPEGの読み込みを速くした（[プログレッシブJPEGの読み込み](#プログレッシブjpegの読み込み)）。比較パッケージは、ImageIOの代わりに `ImageDecoder` で画像を読む。
+- 読み込みにかかった時間の内訳をログに出せるようにした（[読み込みの計測](#読み込みの計測)）。
+- 読み込みと比較を行うスレッドの優先度を「通常以下」にした（`WholeTask.WORKER_THREAD_PRIORITY`）。読み込み中も、ほかのアプリの操作が先に動くようにするため。プロセスの優先度は変えていない。
 - 画像の読み込みや比較に失敗したときのログに、元の例外のクラスとメッセージも出すようにした（`ExceptionDescriber`）。
 - Windows上でビルドできるようにした（[ビルド](#ビルド)）。`build.ps1` を追加し、`build.xml`、`.classpath`、`manifest\` を書き換えた。
 - 元のリポジトリに無かったアイコンと配布物の材料を、SourceForgeで配布されていた1.0.2のWindows版から取り出して追加した（`res\icon\`、`dist-resources\`）。
 - バージョンの表記を変えた（`Application.VERSION`、`build.xml` の `version`）。
 
-画像の比較方式（`packages\`）と同梱のマニュアルは変えていない。ライセンスはオリジナルと同じGPL v3である。
+比較パッケージ（`packages\`）の、画像の縮小の仕方や距離の計算と、同梱のマニュアルは変えていない。ライセンスはオリジナルと同じGPL v3である。
 
 ## ビルド
 
@@ -107,7 +110,16 @@ $env:DRE_LOAD_PROFILE = '1'
 | `imageio` | ImageIOが一時ファイルを使う設定か、その置き場所 |
 | `slowest files` | 時間のかかった上位10件と、その処理ごとの内訳 |
 
-処理（`stage`）の名前は比較パッケージの中で付けている。LLSとpixeldupでは、`cache-lookup`（キャッシュの検索）、`open`（ファイルを開く）、`decode`（ImageIOでのデコード）、`cache-store`（キャッシュへの書き込み）が共通で、そのほかにLLSは `grayscale` と `reduce`、pixeldupは `to-bgr` と `hash` がある。`decode.read` は `decode` の中でファイルから読むのを待っていた時間で、`decode` に含まれる。回数はファイルの数ではなく、読み込みの呼び出しの回数になる。
+処理（`stage`）の名前は比較パッケージの中で付けている。LLSとpixeldupでは、`cache-lookup`（キャッシュの検索）、`open`（ファイルを開く）、`decode`（デコード）、`cache-store`（キャッシュへの書き込み）が共通で、そのほかにLLSは `grayscale` と `reduce`、pixeldupは `to-bgr` と `hash` がある。
+
+`decode` の内訳として、次の処理が出る。いずれも `decode` に含まれる。
+
+| 処理 | 内容 |
+| --- | --- |
+| `decode.read` | ファイルから読むのを待っていた時間。回数はファイルの数ではなく、読み込みの呼び出しの回数になる |
+| `decode.swt` | SWTで読んだ画像（[プログレッシブJPEGの読み込み](#プログレッシブjpegの読み込み)） |
+| `decode.imageio` | ImageIOで読んだ画像 |
+| `decode.swt-failed` | SWTで読もうとして失敗し、ImageIOで読み直した画像。SWTにかかった時間だけが入る |
 
 キャッシュに当たったファイルは、`cache-lookup` だけで終わる。2回目以降の実行で内訳を見るときは、キャッシュを使わない設定にするか、`cache\` を消してから実行する。最後の64件未満のキャッシュの書き込みは、比較が終わったあとに行うため計測に含まれない。
 
@@ -138,6 +150,24 @@ ImageIOのプラグインとして登録されるので、比較パッケージ�
 Photoshopなどで保存した、色をCMYKやYCCKで持つJPEGは、Java 8のImageIOでは `javax.imageio.IIOException: Incompatible color conversion` になり読めない。比較パッケージでは `Failed in reading` のエラーになっていた。
 
 このため、TwelveMonkeys ImageIO 3.15.3のJPEGプラグイン `imageio-jpeg` を `lib\` に入れている。Maven Centralから取得してSHA-1を照合した。依存するjarはwebpプラグインと同じで、追加はこの1つだけである。ImageIOに登録されると、JDK標準のJPEGリーダーより優先して使われ、埋め込まれたICCプロファイルを使ってRGBに変換する。
+
+## プログレッシブJPEGの読み込み
+
+JDKのJPEGリーダーは、プログレッシブJPEGを読むとき、スキャンごとに画像全体を作り直す。このため、同じ画像をベースラインのJPEGで保存したものに比べて、デコードに8～10倍の時間がかかる。Webで配布されているJPEGには、プログレッシブのものも多い。
+
+SWTのJPEGデコーダーは、最後に1回だけ画像を作るので、プログレッシブJPEGでも遅くならない。比較パッケージは `jp.thisnor.dre.core.ImageDecoder` で画像を読み、次の条件をすべて満たすJPEGだけをSWTで読む。それ以外の画像と、SWTで読めなかった画像は、これまでどおりImageIOで読む。
+
+- プログレッシブ（SOF2）で、精度が8bit
+- 色の成分が3つで、成分のIDが1、2、3
+- 輝度のサンプリングが1x1、2x1、2x2のいずれかで、色差は1x1
+- Adobeのマーカー（APP14）が無い
+- ICCプロファイルが無いか、TwelveMonkeysの `ColorProfiles.isCS_sRGB` がsRGBとみなすプロファイルか、下に書いた「sRGB IEC61966-2.1」のプロファイルである
+
+試験に使ったJPEG 95枚（うちプログレッシブ93枚）のすべてで、SWTで読んだ画像がImageIOで読んだ画像とバイト単位で一致することを確かめた。20スレッドで同時に読んでも結果は変わらなかった。LLSとpixeldupの比較の結果も、変更の前後で一致した。
+
+ICCプロファイル「sRGB IEC61966-2.1」（3144バイト、古くからあるsRGBのプロファイル）は、`ColorProfiles.isCS_sRGB` ではsRGBとみなされない。しかし、このプロファイル付きの13枚（うちプログレッシブ12枚）で、SWTで読んだ画像がImageIOと一致したため、SWTで読む対象に加えている。名前が同じで中身の違うプロファイルを通さないように、バイト列のSHA-256で見分けている（`ImageDecoder.isKnownSRGBProfile`）。
+
+このプロファイルについては、すべての画像で一致する保証はない。プロファイルからJavaのsRGBへの変換を `ColorConvertOp` で全色について試すと、色の成分の0.37%が1だけずれた。それでも13枚が一致した理由は、TwelveMonkeysの中での扱いを調べ切れておらずわかっていない。ずれるとしても1段階なので、LLSの結果には影響しないと考えている。pixeldupでは、ImageIOで読んだときのキャッシュと、ハッシュが合わなくなる画像が出るおそれがある。
 
 ## 既知の差分と制限
 

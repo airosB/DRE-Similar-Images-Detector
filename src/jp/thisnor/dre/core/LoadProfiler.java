@@ -24,18 +24,18 @@ import javax.imageio.ImageIO;
 /**
  * 画像の読み込み工程の所要時間を集計して、読み込みが終わったときにログへ出す。
  *
- * システムプロパティ dre.loadProfile が true のとき、または環境変数 DRE_LOAD_PROFILE が 1 か true のときだけ動く。
- * 無効のときは start() が null を返し、比較パッケージ向けの static メソッドは何もしない。
+ * システムプロパティdre.loadProfileがtrueのとき、または環境変数DRE_LOAD_PROFILEが1かtrueのときだけ動く。
+ * 無効のときはstart()がnullを返し、比較パッケージ向けのstaticメソッドは何もしない。
  *
  * 集計の単位は次の3つになる。
- * - 工程（phase）: パスの解決や読み込み全体など、WholeTask の段階ごとの経過時間
- * - 処理（stage）: 比較パッケージの convert の中の区切り。ファイルを開く、デコードする、など
+ * - 工程（phase）: パスの解決や読み込み全体など、WholeTaskの段階ごとの経過時間
+ * - 処理（stage）: 比較パッケージのconvertの中の区切り。ファイルを開く、デコードする、など
  * - ファイルとスレッド: 1枚ごとの所要時間と、スレッドごとの処理時間とCPU時間
  *
  * 処理の名前に「.」を含めると、「.」より前の名前の処理の内訳として扱う。
- * たとえば decode.read は decode の時間に含まれるので、処理ごとの合計には足さない。
+ * たとえばdecode.readはdecodeの時間に含まれるので、処理ごとの合計には足さない。
  *
- * 1枚の処理を複数のスレッドで分担するように変えたときは、各スレッドで beginFile と endFile を呼ぶと、
+ * 1枚の処理を複数のスレッドで分担するように変えたときは、各スレッドでbeginFileとendFileを呼ぶと、
  * そのスレッドで行った処理がそのファイルの内訳として記録される。
  */
 public final class LoadProfiler {
@@ -95,7 +95,7 @@ public final class LoadProfiler {
 	}
 
 	/**
-	 * 計測が有効なら新しい集計を始めて返す。無効なら null を返す。
+	 * 計測が有効なら新しい集計を始めて返す。無効ならnullを返す。
 	 * 前回の集計が残っていても、ここで置き換える。
 	 */
 	static LoadProfiler start(int numThreads) {
@@ -117,16 +117,16 @@ public final class LoadProfiler {
 	/* ---- 比較パッケージから使うメソッド ---- */
 
 	/**
-	 * 計測中なら現在時刻（System.nanoTime）を返し、計測していなければ 0 を返す。
-	 * 処理の区切りの起点として lap に渡す。
+	 * 計測中なら現在時刻（System.nanoTime）を返し、計測していなければ0を返す。
+	 * 処理の区切りの起点としてlapに渡す。
 	 */
 	public static long now() {
 		return current != null ? System.nanoTime() : 0;
 	}
 
 	/**
-	 * since から今までの時間を、名前が stage の処理の時間として記録し、今の時刻を返す。
-	 * 戻り値を次の lap の since に渡すと、処理を続けて区切っていける。
+	 * sinceから今までの時間を、名前がstageの処理の時間として記録し、今の時刻を返す。
+	 * 戻り値を次のlapのsinceに渡すと、処理を続けて区切っていける。
 	 */
 	public static long lap(String stage, long since) {
 		LoadProfiler profiler = current;
@@ -151,8 +151,8 @@ public final class LoadProfiler {
 	}
 
 	/**
-	 * 読み込みにかかった時間と読んだバイト数を、名前が stage の処理として記録するストリームで包む。
-	 * 計測していないときは in をそのまま返す。
+	 * 読み込みにかかった時間と読んだバイト数を、名前がstageの処理として記録するストリームで包む。
+	 * 計測していないときはinをそのまま返す。
 	 */
 	public static InputStream wrap(InputStream in, String stage) {
 		LoadProfiler profiler = current;
@@ -160,7 +160,7 @@ public final class LoadProfiler {
 		return new TimedInputStream(in, profiler, stage);
 	}
 
-	/* ---- WholeTask と LoadTask から使うメソッド ---- */
+	/* ---- WholeTaskとLoadTaskから使うメソッド ---- */
 
 	void phase(String name, long nanos) {
 		synchronized (phaseNames) {
@@ -212,7 +212,7 @@ public final class LoadProfiler {
 	}
 
 	/**
-	 * 集計結果を logger に出して、集計を終える。以後の lap などは記録されない。
+	 * 集計結果をloggerに出して、集計を終える。以後のlapなどは記録されない。
 	 */
 	void finish(ProgressListener logger, int numTargetFiles, int numStorageFiles) {
 		if (current == this) current = null;
@@ -283,7 +283,7 @@ public final class LoadProfiler {
 				numTargetFiles, numStorageFiles < 0 ? "same as target" : String.valueOf(numStorageFiles),
 				fileTimes.length, failed));
 
-		// 工程ごとの経過時間。load で始まる工程の合計を、読み込みの実時間として並列度の計算に使う
+		// 工程ごとの経過時間。loadで始まる工程の合計を、読み込みの実時間として並列度の計算に使う
 		StringBuilder sb = new StringBuilder("phases:");
 		long loadWallNanos = 0;
 		synchronized (phaseNames) {
@@ -304,7 +304,7 @@ public final class LoadProfiler {
 				ms(percentile(fileTimes, 0.50)), ms(percentile(fileTimes, 0.90)),
 				ms(percentile(fileTimes, 0.99)), ms(percentile(fileTimes, 1.0))));
 
-		// 処理ごとの内訳。share は1枚あたりの所要時間の合計に対する割合になる。
+		// 処理ごとの内訳。shareは1枚あたりの所要時間の合計に対する割合になる。
 		// 内訳の処理は、記録された順によらず親の処理のすぐ下に並べる
 		lines.add("stage: count, total, avg, max, share");
 		long topLevelNanos = 0;
@@ -320,8 +320,8 @@ public final class LoadProfiler {
 		lines.add(fmt("  (outside stages): %.2fs, %.1f%%",
 				sec(busyNanos - topLevelNanos), percent(busyNanos - topLevelNanos, busyNanos)));
 
-		// 並列度。busy/wall がスレッド数より小さいときは、スレッドが仕事を待っていたか、終わりの方で偏っていたことになる。
-		// cpu/busy が低いときは、I/O やロックの待ちが多いことになる
+		// 並列度。busy/wallがスレッド数より小さいときは、スレッドが仕事を待っていたか、終わりの方で偏っていたことになる。
+		// cpu/busyが低いときは、I/Oやロックの待ちが多いことになる
 		long cpuNanos = 0;
 		boolean cpuAvailable = !threads.isEmpty();
 		for (ThreadRecord t : threads) {
@@ -486,7 +486,7 @@ public final class LoadProfiler {
 			return b;
 		}
 
-		// FilterInputStream の read(byte[]) はこのメソッドを呼ぶので、二重に数えないようにここだけで記録する
+		// FilterInputStreamのread(byte[])はこのメソッドを呼ぶので、二重に数えないようにここだけで記録する
 		@Override
 		public int read(byte[] b, int off, int len) throws IOException {
 			long t = System.nanoTime();

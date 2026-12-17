@@ -20,9 +20,8 @@ import java.sql.Statement;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
-import javax.imageio.ImageIO;
-
 import jp.thisnor.dre.core.FileEntry;
+import jp.thisnor.dre.core.ImageDecoder;
 import jp.thisnor.dre.core.LoadProfiler;
 import jp.thisnor.dre.core.Measurer;
 import jp.thisnor.dre.core.MeasurerPackage;
@@ -50,7 +49,7 @@ public class PixelDupMeasurer implements Measurer {
 
 	@Override
 	public Object convert(FileEntry fileEntry) throws Exception {
-		// 読み込み工程の計測。計測していないときは t が 0 のままで、lap は何もしない
+		// 読み込み工程の計測。計測していないときはtが0のままで、lapは何もしない
 		long t = LoadProfiler.now();
 
 		if (useCache) {
@@ -64,7 +63,7 @@ public class PixelDupMeasurer implements Measurer {
 		try {
 			in = LoadProfiler.wrap(fileEntry.open(), "decode.read");
 			t = LoadProfiler.lap("open", t);
-			srcImage = ImageIO.read(in);
+			srcImage = ImageDecoder.read(in);
 		} catch (IOException e) {
 			throw new IOException(String.format("Failed to read image file: %s.", fileEntry.getPath()), e);
 		} finally {

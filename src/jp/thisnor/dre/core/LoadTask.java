@@ -16,7 +16,7 @@ public class LoadTask implements Runnable {
 	}
 
 	public void run() {
-		// 計測していないときは null になる
+		// 計測していないときはnullになる
 		LoadProfiler profiler = LoadProfiler.current();
 		if (profiler != null) profiler.beginThread();
 		try {
