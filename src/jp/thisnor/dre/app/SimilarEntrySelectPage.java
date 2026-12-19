@@ -325,8 +325,8 @@ class SimilarEntrySelectPage extends DREPage {
 		frame.setNextButtonEnabled(true);
 		frame.setPreviousButtonEnabled(true);
 
-		simGroupList = frame.getPage(MeasureExecutePage.class).getSimilarGroupList();
-		for (Iterator<SimilarGroup> it = simGroupList.iterator(); it.hasNext(); ) {
+		List<SimilarGroup> allGroupList = frame.getPage(MeasureExecutePage.class).getSimilarGroupList();
+		for (Iterator<SimilarGroup> it = allGroupList.iterator(); it.hasNext(); ) {
 			SimilarGroup simGroup = it.next();
 			FileEntry fileEntry = simGroup.getFileEntry();
 			if (fileEntry instanceof NormalFileEntry && !new File(fileEntry.getPath()).exists()) {
@@ -344,6 +344,9 @@ class SimilarEntrySelectPage extends DREPage {
 				it.remove();
 			}
 		}
+
+		// 同じ2ファイルの類似は、AとBのどちらか片方のグループだけに出す
+		simGroupList = SimilarGroup.mergeMutualPairs(allGroupList);
 
 		fileEntryTable.removeAll();
 		similarEntryTable.removeAll();
