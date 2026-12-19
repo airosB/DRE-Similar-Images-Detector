@@ -45,10 +45,8 @@ import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Combo;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
-import org.eclipse.swt.widgets.DirectoryDialog;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
-import org.eclipse.swt.widgets.FileDialog;
 import org.eclipse.swt.widgets.Listener;
 import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.MenuItem;
@@ -458,14 +456,11 @@ class FileDropListViewer {
 		public void widgetSelected(SelectionEvent event) {
 			TableItem item = (TableItem)event.item;
 			if (item == appendDirItem) {
-				DirectoryDialog dialog = new DirectoryDialog(Display.getDefault().getActiveShell(), SWT.MULTI);
-				String path = dialog.open();
+				String path = FileChooser.openFolder(Display.getDefault().getActiveShell(), null);
 				if (path != null) addFile(path);
 			} else if (item == appendFileItem) {
-				FileDialog dialog = new FileDialog(Display.getDefault().getActiveShell(), SWT.MULTI);
-				dialog.open();
-				if (dialog.getFileNames() != null)
-					addFiles(dialog.getFileNames());
+				String[] paths = FileChooser.openFiles(Display.getDefault().getActiveShell(), null);
+				if (paths != null) addFiles(paths);
 			}
 		}
 	};
@@ -475,8 +470,7 @@ class FileDropListViewer {
 		public void keyPressed(KeyEvent event) {
 			switch (event.keyCode) {
 			case SWT.INSERT:
-				DirectoryDialog dialog = new DirectoryDialog(rootComp.getShell());
-				String path = dialog.open();
+				String path = FileChooser.openFolder(rootComp.getShell(), null);
 				if (path != null) addFile(path);
 				break;
 			case SWT.DEL:
@@ -603,9 +597,7 @@ class FileDropListViewer {
 		public void widgetSelected(SelectionEvent event) {
 			TableItem item = fileTable.getSelection()[0];
 			FileEntry entry = (FileEntry)item.getData();
-			DirectoryDialog dialog = new DirectoryDialog(rootComp.getShell());
-			dialog.setFilterPath(entry.getPath());
-			String path = dialog.open();
+			String path = FileChooser.openFolder(rootComp.getShell(), entry.getPath());
 			if (path != null) {
 				File file = new File(path);
 				item.setImage(getIcon(file));
@@ -629,9 +621,7 @@ class FileDropListViewer {
 		public void widgetSelected(SelectionEvent event) {
 			TableItem item = fileTable.getSelection()[0];
 			FileEntry entry = (FileEntry)item.getData();
-			FileDialog dialog = new FileDialog(rootComp.getShell());
-			dialog.setFilterPath(entry.getPath());
-			String path = dialog.open();
+			String path = FileChooser.openFile(rootComp.getShell(), entry.getPath());
 			if (path != null) {
 				File file = new File(path);
 				item.setImage(getIcon(file));

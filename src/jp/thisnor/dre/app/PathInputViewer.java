@@ -13,7 +13,6 @@ import org.eclipse.swt.layout.FormLayout;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
-import org.eclipse.swt.widgets.DirectoryDialog;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Text;
 
@@ -79,9 +78,7 @@ class PathInputViewer {
 					currentPath = currentPath.substring(0, posSep);
 				}
 			}
-			DirectoryDialog dialog = new DirectoryDialog(Display.getDefault().getActiveShell());
-			if (currentPath != null) dialog.setFilterPath(currentPath);
-			String fpath = dialog.open();
+			String fpath = FileChooser.openFolder(Display.getDefault().getActiveShell(), currentPath);
 			if (fpath != null) {
 				pathText.setText(fpath);
 			}
