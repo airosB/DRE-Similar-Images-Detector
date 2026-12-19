@@ -42,6 +42,7 @@ import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.ImageData;
 import org.eclipse.swt.layout.FormLayout;
 import org.eclipse.swt.widgets.Button;
+import org.eclipse.swt.widgets.Combo;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.DirectoryDialog;
@@ -56,7 +57,18 @@ import org.eclipse.swt.widgets.TableColumn;
 import org.eclipse.swt.widgets.TableItem;
 
 class FileDropListViewer {
-	private static final int SUBCHECK_COLUMN_WIDTH = 48;
+	private static final int MIN_COLUMN_WIDTH = 48;
+	// 「下層」と「有効」「無効」の列で、部品の左右に取る余白の合計
+	private static final int COLUMN_PADDING = 24;
+	// 行の高さの下限と、2行の文字の上下に取る余白。下限はアイコン（32px）が収まる高さになる。
+	private static final int
+		ROW_MIN_HEIGHT = 40,
+		ROW_PADDING = 4;
+
+	// 「有効」「無効」のプルダウンでの並び順
+	private static final int
+		STATE_ENABLED_INDEX = 0,
+		STATE_DISABLED_INDEX = 1;
 
 	private static final String
 		FILE_ICON_PATH = "res/icon/page32.png", //$NON-NLS-1$
@@ -69,6 +81,7 @@ class FileDropListViewer {
 
 	private static final String
 		TABLE_EDITOR_KEY = "tableEditor",
+		TABLE_EXCLUDE_EDITOR_KEY = "excludeEditor",
 		TABLE_PROPS_KEY = "props",
 		TABLE_FUTURE_KEY = "future"; //$NON-NLS-1$
 
@@ -85,6 +98,8 @@ class FileDropListViewer {
 
 	private List<String> pathList;
 	private boolean listChanged;
+	private int subColumnWidth, excludeColumnWidth;
+	private int measuredRowHeight = -1;
 
 	FileDropListViewer(DREFrame frame, Composite parentComp) {
 		messages = frame.getMessages();
@@ -116,9 +131,22 @@ class FileDropListViewer {
 		fileColumn.setText(messages.getString("FileDropListViewer.COLUMNS.FILE"));
 		fileColumn.setWidth(0);
 
+		// 文字の大きさは言語や画面の拡大率で変わるので、実際のチェックボックスとプルダウンの大きさから列幅を決める。
+		Button measureButton = newSubCheckButton();
+		subColumnWidth = Math.max(MIN_COLUMN_WIDTH, measureButton.getSize().x + COLUMN_PADDING);
+		measureButton.dispose();
+
+		Combo measureCombo = newStateCombo();
+		excludeColumnWidth = Math.max(MIN_COLUMN_WIDTH, measureCombo.getSize().x + COLUMN_PADDING);
+		measureCombo.dispose();
+
 		TableColumn subCheckColumn = new TableColumn(fileTable, SWT.NONE);
 		subCheckColumn.setText(messages.getString("FileDropListViewer.COLUMNS.SUBENTRY"));
-		subCheckColumn.setWidth(SUBCHECK_COLUMN_WIDTH);
+		subCheckColumn.setWidth(subColumnWidth);
+
+		TableColumn excludeColumn = new TableColumn(fileTable, SWT.NONE);
+		excludeColumn.setText(messages.getString("FileDropListViewer.COLUMNS.EXCLUDE"));
+		excludeColumn.setWidth(excludeColumnWidth);
 
 		appendDirItem = new TableItem(fileTable, SWT.NONE);
 		appendDirItem.setImage(appendFolderIconImage);
@@ -161,11 +189,24 @@ class FileDropListViewer {
 		for (TableItem item : fileTable.getItems()) {
 			TableEditor editor = (TableEditor)item.getData(TABLE_EDITOR_KEY);
 			if (editor != null) editor.getEditor().setEnabled(enabled);
+			TableEditor excludeEditor = (TableEditor)item.getData(TABLE_EXCLUDE_EDITOR_KEY);
+			if (excludeEditor != null) excludeEditor.getEditor().setEnabled(enabled);
 		}
 	}
 
 	void addFile(String path) {
 		addFile(path, fileTable.getItemCount() - 2);
+	}
+	/**
+	 * prefsから復元するときに使う。excludedがtrueなら、「無効」を選んだ状態で追加する。
+	 */
+	void addFile(String path, boolean excluded) {
+		addFile(path);
+		if (excluded) {
+			TableItem item = fileTable.getItem(fileTable.getItemCount() - 3);
+			setExcluded(item, true);
+			listChanged = true;
+		}
 	}
 	void addFile(String path, int insertPos) {
 		addFiles(new String[] { path }, insertPos);
@@ -178,22 +219,64 @@ class FileDropListViewer {
 		updateCheckboxLocation(0);
 	}
 
+	/**
+	 * 検索に使うパスの一覧。「無効」にした項目は含まない。
+	 */
 	List<String> getExtPathList() {
 		if (listChanged) {
 			pathList = new ArrayList<String>(fileTable.getItemCount() - 2);
 			for (TableItem item : fileTable.getItems()) {
 				if (item == appendDirItem || item == appendFileItem) continue;
-				StringBuilder sb = new StringBuilder();
-				sb.append(((FileEntry)item.getData()).getPath());
-				TableEditor editor = (TableEditor)item.getData(TABLE_EDITOR_KEY);
-				if (editor != null && ((Button)editor.getEditor()).getSelection()) {
-					sb.append("//");
-				}
-				pathList.add(sb.toString());
+				if (isExcluded(item)) continue;
+				pathList.add(toExtPath(item));
 			}
 			listChanged = false;
 		}
 		return pathList;
+	}
+
+	/**
+	 * prefsへの保存に使う、「無効」にした項目も含めたパスの一覧。
+	 */
+	List<String> getAllExtPathList() {
+		List<String> list = new ArrayList<String>(fileTable.getItemCount() - 2);
+		for (TableItem item : fileTable.getItems()) {
+			if (item == appendDirItem || item == appendFileItem) continue;
+			list.add(toExtPath(item));
+		}
+		return list;
+	}
+
+	/**
+	 * 「無効」にした項目のパスの一覧。下層を表す末尾の//は付けない。
+	 */
+	List<String> getExcludedPathList() {
+		List<String> list = new ArrayList<String>();
+		for (TableItem item : fileTable.getItems()) {
+			if (item == appendDirItem || item == appendFileItem) continue;
+			if (isExcluded(item)) list.add(((FileEntry)item.getData()).getPath());
+		}
+		return list;
+	}
+
+	private String toExtPath(TableItem item) {
+		StringBuilder sb = new StringBuilder();
+		sb.append(((FileEntry)item.getData()).getPath());
+		TableEditor editor = (TableEditor)item.getData(TABLE_EDITOR_KEY);
+		if (editor != null && ((Button)editor.getEditor()).getSelection()) {
+			sb.append("//");
+		}
+		return sb.toString();
+	}
+
+	private boolean isExcluded(TableItem item) {
+		TableEditor editor = (TableEditor)item.getData(TABLE_EXCLUDE_EDITOR_KEY);
+		return editor != null && ((Combo)editor.getEditor()).getSelectionIndex() == STATE_DISABLED_INDEX;
+	}
+
+	private void setExcluded(TableItem item, boolean excluded) {
+		TableEditor editor = (TableEditor)item.getData(TABLE_EXCLUDE_EDITOR_KEY);
+		if (editor != null) ((Combo)editor.getEditor()).select(excluded ? STATE_DISABLED_INDEX : STATE_ENABLED_INDEX);
 	}
 
 	void dispose() {
@@ -213,6 +296,7 @@ class FileDropListViewer {
 	private void addFilesRaw(String[] exPaths, int insertPos) {
 		for (String exPath : exPaths) {
 			boolean preSub = false;
+			boolean preExcluded = false;
 			String preProps = null;
 			for (int i = 0; i < fileTable.getItemCount() - 2; i++) {
 				TableItem item = fileTable.getItem(i);
@@ -220,6 +304,7 @@ class FileDropListViewer {
 				if (fe != null && fe.getPath().equals(toRawPath(exPath))) {
 					preSub = item.getData(TABLE_EDITOR_KEY) != null ?
 							((Button)((TableEditor)item.getData(TABLE_EDITOR_KEY)).getEditor()).getSelection() : false;
+					preExcluded = isExcluded(item);
 					preProps = (String)item.getData(TABLE_PROPS_KEY);
 					removeItemsRaw(new int[] {i});
 					if (insertPos > i) insertPos--;
@@ -232,6 +317,7 @@ class FileDropListViewer {
 				if (editorCtrl != null)
 					((Button)editorCtrl.getEditor()).setSelection(preSub);
 			}
+			if (preExcluded) setExcluded(item, true);
 			if (preProps != null) {
 				item.setData(TABLE_PROPS_KEY, preProps);
 			} else {
@@ -263,18 +349,49 @@ class FileDropListViewer {
 				bt.setSelection(true);
 			}
 		}
+		attachStateComboEditor(item);
 
 		item.setData(new NormalFileEntry(file));
 
 		return item;
 	}
 
+	private Combo newStateCombo() {
+		Combo combo = new Combo(fileTable, SWT.DROP_DOWN | SWT.READ_ONLY);
+		combo.add(messages.getString("FileDropListViewer.STATE_ENABLED"), STATE_ENABLED_INDEX);
+		combo.add(messages.getString("FileDropListViewer.STATE_DISABLED"), STATE_DISABLED_INDEX);
+		combo.select(STATE_ENABLED_INDEX);
+		combo.pack();
+		return combo;
+	}
+
+	private void attachStateComboEditor(TableItem item) {
+		TableEditor editor = new TableEditor(fileTable);
+		Combo stateCombo = newStateCombo();
+		stateCombo.addSelectionListener(FILE_TABLE_STATE_COMBO_LISTENER);
+		stateCombo.setData(item);
+		editor.minimumWidth = stateCombo.getSize().x;
+		editor.minimumHeight = stateCombo.getSize().y;
+		// TableEditorは既定で部品を行の高さまで伸ばす。プルダウンは伸ばすと枠の上端に寄って描かれるので、
+		// 伸ばさずに本来の高さのまま行の中央に置く。
+		editor.grabVertical = false;
+		editor.horizontalAlignment = SWT.CENTER;
+		editor.verticalAlignment = SWT.CENTER;
+		editor.setEditor(stateCombo, item, 2);
+		item.setData(TABLE_EXCLUDE_EDITOR_KEY, editor);
+	}
+
+	private Button newSubCheckButton() {
+		Button button = new Button(fileTable, SWT.CHECK);
+		button.setText(messages.getString("FileDropListViewer.SUBENTRY_BUTTON_TEXT"));
+		button.setSelection(false);
+		button.pack();
+		return button;
+	}
+
 	private void attachSubCheckEditor(TableItem item) {
 		TableEditor editor = new TableEditor(fileTable);
-		Button subButton = new Button(fileTable, SWT.CHECK);
-		subButton.setText(messages.getString("FileDropListViewer.SUBENTRY_BUTTON_TEXT"));
-		subButton.setSelection(false);
-		subButton.pack();
+		Button subButton = newSubCheckButton();
 		subButton.addSelectionListener(FILE_TABLE_CHECKBOX_LISTENER);
 		subButton.setData(item);
 		editor.minimumWidth = subButton.getSize().x;
@@ -293,6 +410,9 @@ class FileDropListViewer {
 			TableEditor editor = (TableEditor)fileTable.getItem(i).getData(TABLE_EDITOR_KEY);
 			if (editor != null)
 				editor.getEditor().dispose();
+			TableEditor excludeEditor = (TableEditor)fileTable.getItem(i).getData(TABLE_EXCLUDE_EDITOR_KEY);
+			if (excludeEditor != null)
+				excludeEditor.getEditor().dispose();
 		}
 		fileTable.remove(indices);
 		listChanged = true;
@@ -306,6 +426,9 @@ class FileDropListViewer {
 				Control c = editor.getEditor();
 				c.setLocation(c.getLocation().x, i * item.getBounds().height);
 			}
+			// プルダウンは行より背が低く、行の上端に合わせるとずれるので、セルの中央に置き直す。
+			TableEditor stateEditor = (TableEditor)item.getData(TABLE_EXCLUDE_EDITOR_KEY);
+			if (stateEditor != null) stateEditor.layout();
 		}
 	}
 
@@ -366,7 +489,7 @@ class FileDropListViewer {
 	private final ControlListener FILE_TABLE_RESIZE_LISTENER = new ControlAdapter() {
 		@Override
 		public void controlResized(ControlEvent event) {
-			fileTable.getColumn(0).setWidth(fileTable.getClientArea().width - SUBCHECK_COLUMN_WIDTH);
+			fileTable.getColumn(0).setWidth(fileTable.getClientArea().width - subColumnWidth - excludeColumnWidth);
 			fileTable.redraw();
 		}
 	};
@@ -379,13 +502,30 @@ class FileDropListViewer {
 				TableEditor editorCtrl = (TableEditor)item.getData(TABLE_EDITOR_KEY);
 				if (editorCtrl != null)
 					editorCtrl.getEditor().redraw();
+				TableEditor excludeEditorCtrl = (TableEditor)item.getData(TABLE_EXCLUDE_EDITOR_KEY);
+				if (excludeEditorCtrl != null)
+					excludeEditorCtrl.getEditor().redraw();
 			}
 		}
 	};
 
 	private final Listener FILE_TABLE_MEASURE_ITEM_LISTENER = new Listener() {
 		public void handleEvent(Event event) {
-			event.height = Math.max(event.height, 40);
+			// 文字の高さは画面の拡大率で変わるので、パスと情報の2行が上下の余白込みで収まる高さを取る。
+			int lineHeight = event.gc.getFontMetrics().getHeight();
+			event.height = Math.max(event.height, Math.max(ROW_MIN_HEIGHT, lineHeight * 2 + ROW_PADDING * 2));
+			// 行の高さは描くときに初めて決まり、それより前に置いたチェックボックスとプルダウンは低い行に合わせた位置のまま残る。
+			// 高さが変わったときは、行に反映されたあとで置き直す。
+			if (event.height != measuredRowHeight) {
+				measuredRowHeight = event.height;
+				Display.getDefault().asyncExec(RELOCATE_EDITORS_TASK);
+			}
+		}
+	};
+
+	private final Runnable RELOCATE_EDITORS_TASK = new Runnable() {
+		public void run() {
+			if (!fileTable.isDisposed()) updateCheckboxLocation(0);
 		}
 	};
 
@@ -400,19 +540,30 @@ class FileDropListViewer {
 			if (event.index != 0) return;
 			TableItem item = (TableItem)event.item;
 			if (item.getImage() == null) return;
+			GC gc = event.gc;
+			int lineHeight = gc.getFontMetrics().getHeight();
+			// アイコンと文字は、行の高さが変わっても上下の中央にそろえる。
+			int iconY = event.y + (event.height - item.getImage().getBounds().height) / 2;
 			if (item == appendDirItem || item == appendFileItem) {
-				GC gc = event.gc;
 				gc.setForeground(Display.getDefault().getSystemColor(SWT.COLOR_TITLE_INACTIVE_FOREGROUND));
-				gc.drawImage(item.getImage(), event.x + 4, event.y + 4);
-				gc.drawText(item.getText(), event.x + 48, event.y + 20, true);
+				gc.drawImage(item.getImage(), event.x + 4, iconY);
+				gc.drawText(item.getText(), event.x + 48, event.y + (event.height - lineHeight) / 2, true);
 				return;
 			}
 			FileEntry fileEntry = (FileEntry)item.getData();
 			String props = (String)item.getData(TABLE_PROPS_KEY);
-			GC gc = event.gc;
-			gc.drawImage(item.getImage(), event.x + 4, event.y + 4);
-			gc.drawText(fileEntry.getPath(), event.x + 48, event.y, true);
-			gc.drawText(props != null ? props : messages.getString("FileDropListViewer.REPORT_CALCULATING_MESSAGE"), event.x + 48, event.y + 20, true);
+			if (isExcluded(item)) {
+				// 「無効」にした項目は、追加用の項目と同じ薄い色で描き、検索に使われないことがひと目でわかるようにする。
+				gc.setForeground(Display.getDefault().getSystemColor(SWT.COLOR_TITLE_INACTIVE_FOREGROUND));
+				gc.setAlpha(96);
+				gc.drawImage(item.getImage(), event.x + 4, iconY);
+				gc.setAlpha(255);
+			} else {
+				gc.drawImage(item.getImage(), event.x + 4, iconY);
+			}
+			int textY = event.y + (event.height - lineHeight * 2) / 2;
+			gc.drawText(fileEntry.getPath(), event.x + 48, textY, true);
+			gc.drawText(props != null ? props : messages.getString("FileDropListViewer.REPORT_CALCULATING_MESSAGE"), event.x + 48, textY + lineHeight, true);
 		}
 	};
 
@@ -490,6 +641,7 @@ class FileDropListViewer {
 					TableEditor editor = (TableEditor)item.getData(TABLE_EDITOR_KEY);
 					editor.getEditor().dispose();
 					editor.dispose();
+					item.setData(TABLE_EDITOR_KEY, null);
 				}
 				Future<?> future = (Future<?>)item.getData(TABLE_FUTURE_KEY);
 				if (future != null) future.cancel(true);
@@ -518,6 +670,14 @@ class FileDropListViewer {
 					TABLE_FUTURE_KEY,
 					computePropertiesExecutor.submit(new ComputeFilePropertiesTask(item)));
 			listChanged = true;
+		}
+	};
+
+	private final SelectionListener FILE_TABLE_STATE_COMBO_LISTENER = new SelectionAdapter() {
+		@Override
+		public void widgetSelected(SelectionEvent event) {
+			listChanged = true;
+			fileTable.redraw();
 		}
 	};
 

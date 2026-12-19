@@ -1,7 +1,10 @@
 package jp.thisnor.dre.app;
 
 import java.io.File;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import jp.thisnor.dre.core.Messages;
@@ -24,6 +27,9 @@ public class FileEntrySelectPage extends DREPage {
 	private static final String
 		PREFS_TARGET_FILES_KEY = FileEntrySelectPage.class.getName() + ".target.files", //$NON-NLS-1$
 		PREFS_SOURCE_FILES_KEY = FileEntrySelectPage.class.getName() + ".source.files", //$NON-NLS-1$
+		// 「無効」にした項目のパス。古いビルドでもリストが壊れずに読めるよう、一覧とは別のキーに持つ。
+		PREFS_TARGET_EXCLUDED_FILES_KEY = FileEntrySelectPage.class.getName() + ".target.files.excluded", //$NON-NLS-1$
+		PREFS_SOURCE_EXCLUDED_FILES_KEY = FileEntrySelectPage.class.getName() + ".source.files.excluded", //$NON-NLS-1$
 		PREFS_SAME_TARGET_KEY = FileEntrySelectPage.class.getName() + ".sametarget", //$NON-NLS-1$
 		PREFS_EXCLUDE_TARGET_KEY = FileEntrySelectPage.class.getName() + ".excludetarget", //$NON-NLS-1$
 		PREFS_USE_EXTENSION_FILTER_KEY = FileEntrySelectPage.class.getName() + ".use.extfilter",
@@ -53,6 +59,8 @@ public class FileEntrySelectPage extends DREPage {
 		prefs = frame.getPreferences();
 		prefs.setDefault(PREFS_TARGET_FILES_KEY, ""); //$NON-NLS-1$
 		prefs.setDefault(PREFS_SOURCE_FILES_KEY, ""); //$NON-NLS-1$
+		prefs.setDefault(PREFS_TARGET_EXCLUDED_FILES_KEY, ""); //$NON-NLS-1$
+		prefs.setDefault(PREFS_SOURCE_EXCLUDED_FILES_KEY, ""); //$NON-NLS-1$
 		prefs.setDefault(PREFS_SAME_TARGET_KEY, true);
 		prefs.setDefault(PREFS_EXCLUDE_TARGET_KEY, false);
 		prefs.setDefault(PREFS_USE_EXTENSION_FILTER_KEY, false);
@@ -124,18 +132,22 @@ public class FileEntrySelectPage extends DREPage {
 		excludeTargetCheck.setSelection(prefs.getBoolean(PREFS_EXCLUDE_TARGET_KEY));
 		extFilterCheck.setSelection(prefs.getBoolean(PREFS_USE_EXTENSION_FILTER_KEY));
 		extFilterText.setText(prefs.getString(PREFS_EXTENSION_FILTER_KEY));
-		if (!prefs.getString(PREFS_TARGET_FILES_KEY).isEmpty()) {
-			for (String path : prefs.getString(PREFS_TARGET_FILES_KEY).split(File.pathSeparator)) { //$NON-NLS-1$
-				targetFileListViewer.addFile(path);
-			}
-		}
-		if (!prefs.getString(PREFS_SOURCE_FILES_KEY).isEmpty()) {
-			for (String path : prefs.getString(PREFS_SOURCE_FILES_KEY).split(File.pathSeparator)) { //$NON-NLS-1$
-				storageFileListViewer.addFile(path);
-			}
-		}
+		loadFileList(targetFileListViewer, PREFS_TARGET_FILES_KEY, PREFS_TARGET_EXCLUDED_FILES_KEY);
+		loadFileList(storageFileListViewer, PREFS_SOURCE_FILES_KEY, PREFS_SOURCE_EXCLUDED_FILES_KEY);
 
 		updateContentsEnabled();
+	}
+
+	private void loadFileList(FileDropListViewer viewer, String filesKey, String excludedFilesKey) {
+		if (prefs.getString(filesKey).isEmpty()) return;
+		Set<String> excludedPaths = new HashSet<String>();
+		if (!prefs.getString(excludedFilesKey).isEmpty()) {
+			excludedPaths.addAll(Arrays.asList(prefs.getString(excludedFilesKey).split(File.pathSeparator)));
+		}
+		for (String path : prefs.getString(filesKey).split(File.pathSeparator)) {
+			String rawPath = path.endsWith("//") ? path.substring(0, path.length() - 2) : path; //$NON-NLS-1$
+			viewer.addFile(path, excludedPaths.contains(rawPath));
+		}
 	}
 
 	void activated() {
@@ -152,10 +164,14 @@ public class FileEntrySelectPage extends DREPage {
 		prefs.setValue(PREFS_EXCLUDE_TARGET_KEY, excludeTargetCheck.getSelection());
 		prefs.setValue(PREFS_USE_EXTENSION_FILTER_KEY, extFilterCheck.getSelection());
 		prefs.setValue(PREFS_EXTENSION_FILTER_KEY, extFilterText.getText());
-		if (prefs.getBoolean(PREFS_TARGET_FILES_KEY + ".save")) //$NON-NLS-1$
-			prefs.setValue(PREFS_TARGET_FILES_KEY, fileEntryListToText(targetFileListViewer.getExtPathList()));
-		if (prefs.getBoolean(PREFS_SOURCE_FILES_KEY + ".save")) //$NON-NLS-1$
-			prefs.setValue(PREFS_SOURCE_FILES_KEY, fileEntryListToText(storageFileListViewer.getExtPathList()));
+		if (prefs.getBoolean(PREFS_TARGET_FILES_KEY + ".save")) { //$NON-NLS-1$
+			prefs.setValue(PREFS_TARGET_FILES_KEY, fileEntryListToText(targetFileListViewer.getAllExtPathList()));
+			prefs.setValue(PREFS_TARGET_EXCLUDED_FILES_KEY, fileEntryListToText(targetFileListViewer.getExcludedPathList()));
+		}
+		if (prefs.getBoolean(PREFS_SOURCE_FILES_KEY + ".save")) { //$NON-NLS-1$
+			prefs.setValue(PREFS_SOURCE_FILES_KEY, fileEntryListToText(storageFileListViewer.getAllExtPathList()));
+			prefs.setValue(PREFS_SOURCE_EXCLUDED_FILES_KEY, fileEntryListToText(storageFileListViewer.getExcludedPathList()));
+		}
 	}
 
 	void nextRequested() {
