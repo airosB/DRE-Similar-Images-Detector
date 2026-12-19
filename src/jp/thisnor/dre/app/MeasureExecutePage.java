@@ -96,6 +96,7 @@ class MeasureExecutePage extends DREPage {
 		final List<String> storageFileList = fileSelectPage.getExtStorageFileList();
 		final PathFilter filter = fileSelectPage.getPathFilter();
 		final boolean excludeTargetFromStorage = fileSelectPage.isExcludeTargetFromStorage();
+		final boolean excludeSameFolder = fileSelectPage.isExcludeSameFolder();
 
 		PackageSelectPage packageSelectPage = frame.getPage(PackageSelectPage.class);
 		final MeasurerPackage mpack = packageSelectPage.getSelectedPackage();
@@ -141,7 +142,7 @@ class MeasureExecutePage extends DREPage {
 		executor.submit(new Runnable() {
 			public void run() {
 				WholeTask task = new WholeTask(
-						targetFileList, storageFileList, filter, excludeTargetFromStorage,
+						targetFileList, storageFileList, filter, excludeTargetFromStorage, excludeSameFolder,
 						mpack, numThreads,
 						logger, messages.getLocale()
 						);

@@ -32,6 +32,7 @@ public class FileEntrySelectPage extends DREPage {
 		PREFS_SOURCE_EXCLUDED_FILES_KEY = FileEntrySelectPage.class.getName() + ".source.files.excluded", //$NON-NLS-1$
 		PREFS_SAME_TARGET_KEY = FileEntrySelectPage.class.getName() + ".sametarget", //$NON-NLS-1$
 		PREFS_EXCLUDE_TARGET_KEY = FileEntrySelectPage.class.getName() + ".excludetarget", //$NON-NLS-1$
+		PREFS_EXCLUDE_SAME_FOLDER_KEY = FileEntrySelectPage.class.getName() + ".excludesamefolder", //$NON-NLS-1$
 		PREFS_USE_EXTENSION_FILTER_KEY = FileEntrySelectPage.class.getName() + ".use.extfilter",
 		PREFS_EXTENSION_FILTER_KEY = FileEntrySelectPage.class.getName() + ".extfilter"
 		;
@@ -47,6 +48,7 @@ public class FileEntrySelectPage extends DREPage {
 	private FileDropListViewer targetFileListViewer, storageFileListViewer;
 	private Button sameTargetCheck;
 	private Button excludeTargetCheck;
+	private Button excludeSameFolderCheck;
 	private Button extFilterCheck;
 	private Text extFilterText;
 
@@ -63,6 +65,7 @@ public class FileEntrySelectPage extends DREPage {
 		prefs.setDefault(PREFS_SOURCE_EXCLUDED_FILES_KEY, ""); //$NON-NLS-1$
 		prefs.setDefault(PREFS_SAME_TARGET_KEY, true);
 		prefs.setDefault(PREFS_EXCLUDE_TARGET_KEY, false);
+		prefs.setDefault(PREFS_EXCLUDE_SAME_FOLDER_KEY, false);
 		prefs.setDefault(PREFS_USE_EXTENSION_FILTER_KEY, false);
 		prefs.setDefault(PREFS_EXTENSION_FILTER_KEY, DEFAULT_EXTENSION_FILTER);
 		prefs.setDefault(PREFS_TARGET_FILES_KEY + ".save", true); //$NON-NLS-1$
@@ -107,9 +110,13 @@ public class FileEntrySelectPage extends DREPage {
 		excludeTargetCheck = new Button(storageComp, SWT.CHECK);
 		excludeTargetCheck.setText(messages.getString("FileEntrySelectPage.EXCLUDE_TARGET_FROM_SOURCE_BUTTON_TEXT"));
 
+		excludeSameFolderCheck = new Button(storageComp, SWT.CHECK);
+		excludeSameFolderCheck.setText(messages.getString("FileEntrySelectPage.EXCLUDE_SAME_FOLDER_BUTTON_TEXT"));
+
 		storageFileListViewer.getControl().setLayoutData(new FormDataBuilder().left(0).right(100).top(0).bottom(sameTargetCheck).build());
 		sameTargetCheck.setLayoutData(new FormDataBuilder().left(0).right(100).bottom(excludeTargetCheck).build());
-		excludeTargetCheck.setLayoutData(new FormDataBuilder().left(0).right(100).bottom(100).build());
+		excludeTargetCheck.setLayoutData(new FormDataBuilder().left(0).right(100).bottom(excludeSameFolderCheck).build());
+		excludeSameFolderCheck.setLayoutData(new FormDataBuilder().left(0).right(100).bottom(100).build());
 
 		Composite extFilterComp = new Composite(rightComp, SWT.NONE);
 		{
@@ -130,6 +137,7 @@ public class FileEntrySelectPage extends DREPage {
 
 		sameTargetCheck.setSelection(prefs.getBoolean(PREFS_SAME_TARGET_KEY));
 		excludeTargetCheck.setSelection(prefs.getBoolean(PREFS_EXCLUDE_TARGET_KEY));
+		excludeSameFolderCheck.setSelection(prefs.getBoolean(PREFS_EXCLUDE_SAME_FOLDER_KEY));
 		extFilterCheck.setSelection(prefs.getBoolean(PREFS_USE_EXTENSION_FILTER_KEY));
 		extFilterText.setText(prefs.getString(PREFS_EXTENSION_FILTER_KEY));
 		loadFileList(targetFileListViewer, PREFS_TARGET_FILES_KEY, PREFS_TARGET_EXCLUDED_FILES_KEY);
@@ -162,6 +170,7 @@ public class FileEntrySelectPage extends DREPage {
 		PreferenceStore prefs = frame.getPreferences();
 		prefs.setValue(PREFS_SAME_TARGET_KEY, sameTargetCheck.getSelection());
 		prefs.setValue(PREFS_EXCLUDE_TARGET_KEY, excludeTargetCheck.getSelection());
+		prefs.setValue(PREFS_EXCLUDE_SAME_FOLDER_KEY, excludeSameFolderCheck.getSelection());
 		prefs.setValue(PREFS_USE_EXTENSION_FILTER_KEY, extFilterCheck.getSelection());
 		prefs.setValue(PREFS_EXTENSION_FILTER_KEY, extFilterText.getText());
 		if (prefs.getBoolean(PREFS_TARGET_FILES_KEY + ".save")) { //$NON-NLS-1$
@@ -203,6 +212,13 @@ public class FileEntrySelectPage extends DREPage {
 	 */
 	boolean isExcludeTargetFromStorage() {
 		return !sameTargetCheck.getSelection() && excludeTargetCheck.getSelection();
+	}
+
+	/**
+	 * 同じフォルダー内の画像どうしを、類似として検出しないかどうか。
+	 */
+	boolean isExcludeSameFolder() {
+		return excludeSameFolderCheck.getSelection();
 	}
 
 	PathFilter getPathFilter() {

@@ -25,6 +25,7 @@ class ConsoleApp {
 	private List<String> targetPathList, storagePathList;
 	private PathFilter filter;
 	private boolean excludeTargetFromStorage;
+	private boolean excludeSameFolder;
 	private Map<String, String> optionStrMap;
 	private int numThreads = 1;
 
@@ -54,6 +55,8 @@ class ConsoleApp {
 				filter = textToFilter(arg.substring("--filter=".length()));
 			} else if (arg.equals("--exclude-target-from-storage")) {
 				excludeTargetFromStorage = true;
+			} else if (arg.equals("--exclude-same-folder")) {
+				excludeSameFolder = true;
 			} else if (arg.startsWith("--package-option=")) {
 				optionStrMap = textToMap(arg.substring("--package-option=".length()));
 			} else if (arg.startsWith("--num-threads=")) {
@@ -148,7 +151,7 @@ class ConsoleApp {
 		System.err.println("Doing detection...");
 		WholeTask task = new WholeTask(
 				targetPathList,	storagePathList == null ? targetPathList : storagePathList, filter,
-				excludeTargetFromStorage,
+				excludeTargetFromStorage, excludeSameFolder,
 				measurerPackage, numThreads,
 				STDERR_PROGRESS_LISTENER, Locale.ENGLISH
 				);
@@ -193,4 +196,4 @@ class ConsoleApp {
 		}
 		System.out.println("</result>");
 	}
-}
+}

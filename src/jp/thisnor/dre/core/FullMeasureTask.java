@@ -50,7 +50,7 @@ public class FullMeasureTask implements Runnable {
 
 	private void runWithUniList() {
 		List<MeasureEntry> entries = targetList.entries;
-		int[] firstDistance = targetList.firstDistance, pathId = targetList.pathId;
+		int[] firstDistance = targetList.firstDistance, pathId = targetList.pathId, folderId = targetList.folderId;
 		int size = firstDistance.length;
 		int index;
 		while ((index = counter.countup()) < size) {
@@ -60,6 +60,7 @@ public class FullMeasureTask implements Runnable {
 					index2 < size && firstDistance[index2] <= firstDistance[index] + threshold;
 					index2++) {
 				if (pathId[index2] == pathId[index]) continue;
+				if (folderId != null && folderId[index2] == folderId[index]) continue;
 				try {
 					int realDistance = measure(index, index2);
 					if (realDistance <= threshold) {
@@ -96,6 +97,7 @@ public class FullMeasureTask implements Runnable {
 	private void runWithSeparatedList() {
 		int[] tarFirstDistance = targetList.firstDistance, tarPathId = targetList.pathId;
 		int[] stFirstDistance = storageList.firstDistance, stPathId = storageList.pathId;
+		int[] tarFolderId = targetList.folderId, stFolderId = storageList.folderId;
 		int stSize = stFirstDistance.length;
 		int indexInStorageList0 = findIndex(stFirstDistance, tarFirstDistance[0]);
 		int index;
@@ -115,6 +117,7 @@ public class FullMeasureTask implements Runnable {
 					indexInStorageList < stSize && stFirstDistance[indexInStorageList] <= tarDistance + threshold;
 					indexInStorageList++) {
 				if (stPathId[indexInStorageList] == tarPathId[index]) continue;
+				if (tarFolderId != null && stFolderId[indexInStorageList] == tarFolderId[index]) continue;
 				int realDistance = measure(index, indexInStorageList);
 				if (realDistance <= threshold) {
 					if (simList == null) simList = Collections.synchronizedList(new ArrayList<SimilarEntry>(2));

@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
 public class WholeTask implements Callable<List<SimilarGroup>> {
 	private final List<String> targetList, storageList;
 	private final PathFilter filter;
-	private final boolean excludeTargetFromStorage;
+	private final boolean excludeTargetFromStorage, excludeSameFolder;
 	private final MeasurerPackage mpack;
 	private final int numThreads;
 	private final ProgressListener logger;
@@ -59,13 +59,14 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 
 	public WholeTask(
 			List<String> targetList, List<String> storageList, PathFilter filter,
-			boolean excludeTargetFromStorage,
+			boolean excludeTargetFromStorage, boolean excludeSameFolder,
 			MeasurerPackage mpack, int numThreads,
 			ProgressListener logger, Locale locale) {
 		this.targetList = targetList;
 		this.storageList = storageList;
 		this.filter = filter;
 		this.excludeTargetFromStorage = excludeTargetFromStorage;
+		this.excludeSameFolder = excludeSameFolder;
 		this.mpack = mpack;
 		this.numThreads = numThreads;
 		this.logger = logger;
@@ -258,9 +259,11 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 		// 比較のループで読む値を、並べ替えた順の配列に移す。比べる元と比べる先が同じ一覧なら、同じものを使う
 		Map<String, Integer> pathIdMap = new HashMap<String, Integer>(
 				(targetEntryList.size() + (targetEntryList != storageEntryList ? storageEntryList.size() : 0)) * 2);
-		SortedEntryList sortedTargetList = new SortedEntryList(targetEntryList, measurer, pathIdMap);
+		// 同じフォルダーのファイルに同じ番号を振るための表。同じフォルダーを除外しないときはnullにして、番号を作らない
+		Map<String, Integer> folderIdMap = excludeSameFolder ? new HashMap<String, Integer>() : null;
+		SortedEntryList sortedTargetList = new SortedEntryList(targetEntryList, measurer, pathIdMap, folderIdMap);
 		SortedEntryList sortedStorageList = targetEntryList != storageEntryList ?
-				new SortedEntryList(storageEntryList, measurer, pathIdMap) : sortedTargetList;
+				new SortedEntryList(storageEntryList, measurer, pathIdMap, folderIdMap) : sortedTargetList;
 		pathIdMap = null;
 
 		// Full-measure
