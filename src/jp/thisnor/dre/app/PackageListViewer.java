@@ -67,7 +67,13 @@ class PackageListViewer {
 
 	private final Listener PACKAGE_LIST_MEASURE_ITEM_LISTENER = new Listener() {
 		public void handleEvent(Event event) {
-			event.height = Math.max(event.height, 40);
+			// 行の高さは、太字の名前とキャプションの2行分の実寸か、アイコンの高さのうち大きいほうにする
+			GC gc = event.gc;
+			gc.setFont(boldFont);
+			int nameHeight = gc.textExtent("Ag", SWT.DRAW_TRANSPARENT).y; //$NON-NLS-1$
+			gc.setFont(systemFont);
+			int captionHeight = gc.textExtent("Ag", SWT.DRAW_TRANSPARENT).y; //$NON-NLS-1$
+			event.height = Math.max(event.height, Math.max(nameHeight + captionHeight + 8, 40));
 		}
 	};
 
@@ -87,9 +93,10 @@ class PackageListViewer {
 			GC gc = event.gc;
 			gc.drawImage(icon, 0, 0, icon.getImageData().width, icon.getImageData().height, event.x + 4, event.y + 4, 32, 32);
 			gc.setFont(boldFont);
-			gc.drawText(name, event.x + 48, event.y + 0, true);
+			int nameHeight = gc.textExtent(name, SWT.DRAW_TRANSPARENT).y;
+			gc.drawText(name, event.x + 48, event.y + 4, true);
 			gc.setFont(systemFont);
-			gc.drawText(caption, event.x + 48, event.y + 20, true);
+			gc.drawText(caption, event.x + 48, event.y + 4 + nameHeight, true);
 		}
 	};
 }

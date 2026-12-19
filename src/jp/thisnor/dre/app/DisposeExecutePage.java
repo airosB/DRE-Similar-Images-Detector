@@ -12,6 +12,7 @@ import jp.thisnor.dre.core.NormalFileEntry;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.SashForm;
+import org.eclipse.swt.layout.FormData;
 import org.eclipse.swt.layout.FormLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Display;
@@ -57,7 +58,7 @@ class DisposeExecutePage extends DREPage {
 		disposeProgress = new ProgressBar(progressComp, SWT.NONE);
 		disposeProgress.setMinimum(0);
 
-		disposeProgressLabel.setLayoutData(new FormDataBuilder().left(0).right(0, 160).top(0).build());
+		disposeProgressLabel.setLayoutData(new FormDataBuilder().left(0).top(0).build());
 		disposeProgress.setLayoutData(new FormDataBuilder().left(disposeProgressLabel).right(100).top(0).build());
 
 		logText = new Text(rootComp, SWT.MULTI | SWT.READ_ONLY | SWT.BORDER | SWT.V_SCROLL);
@@ -71,12 +72,16 @@ class DisposeExecutePage extends DREPage {
 		frame.setPreviousButtonEnabled(true);
 		frame.setNextButtonEnabled(false);
 
-		disposeProgressLabel.setText(messages.getString("DisposeExecutePage.DISPOSE_WAY_TEXT." + (disposeWay == 0 ? "DELETE" : "MOVE")));
-
 		targetFileSet = frame.getPage(SimilarEntrySelectPage.class).getCheckedFileSet();
 		DisposeWaySelectPage disposeWayPage = frame.getPage(DisposeWaySelectPage.class);
 		disposeWay = disposeWayPage.getSelectedDisposeWay();
 		dirMoveTo = new File(disposeWayPage.getDirectoryPathMoveTo());
+
+		// ラベル幅は文字の実寸から決める。固定ピクセルだとDPIスケーリングで文字が切れる
+		disposeProgressLabel.setText(messages.getString("DisposeExecutePage.DISPOSE_WAY_TEXT." + (disposeWay == 0 ? "DELETE" : "MOVE")));
+		FormData labelData = (FormData)disposeProgressLabel.getLayoutData();
+		labelData.width = disposeProgressLabel.computeSize(SWT.DEFAULT, SWT.DEFAULT).x;
+		disposeProgressLabel.getParent().layout();
 
 		disposeProgress.setMaximum(targetFileSet.size());
 		disposeProgress.setSelection(0);

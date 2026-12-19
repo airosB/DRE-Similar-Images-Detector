@@ -70,9 +70,13 @@ class MeasureExecutePage extends DREPage {
 //		pauseButton = new Button(progressComp, SWT.PUSH);
 //		pauseButton.addSelectionListener(PAUSE_BUTTON_SELECTION_LISTENER);
 
-		loadProgressLabel.setLayoutData(new FormDataBuilder().left(0).right(0, 160).top(0).build());
+		// ラベル幅は文字の実寸から決める。固定ピクセルだとDPIスケーリングで文字が切れる
+		int labelWidth = Math.max(
+				loadProgressLabel.computeSize(SWT.DEFAULT, SWT.DEFAULT).x,
+				measureProgressLabel.computeSize(SWT.DEFAULT, SWT.DEFAULT).x);
+		loadProgressLabel.setLayoutData(new FormDataBuilder().left(0).width(labelWidth).top(0).build());
 		loadProgress.setLayoutData(new FormDataBuilder().left(loadProgressLabel).right(100).top(0).build());
-		measureProgressLabel.setLayoutData(new FormDataBuilder().left(0).right(0, 160).top(loadProgressLabel).build());
+		measureProgressLabel.setLayoutData(new FormDataBuilder().left(0).width(labelWidth).top(loadProgressLabel).build());
 		measureProgress.setLayoutData(new FormDataBuilder().left(measureProgressLabel).right(100).top(loadProgressLabel).build());
 //		pauseButton.setLayoutData(new FormDataBuilder().left(100, -80).right(100).bottom(100).build());
 

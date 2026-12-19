@@ -67,7 +67,7 @@ class PackageViewer {
 
 		nameLabel.setLayoutData(new FormDataBuilder().left(0).right(100).top(0).build());
 		infoLabel.setLayoutData(new FormDataBuilder().left(0).right(100).top(nameLabel).build());
-		descText.setLayoutData(new FormDataBuilder().left(0).right(100).top(infoLabel).bottom(0, 100).build());
+		descText.setLayoutData(new FormDataBuilder().left(0).right(100).top(infoLabel).height(descText.getLineHeight() * 4 + descText.getBorderWidth() * 2).build());
 
 		packageIcon.setLayoutData(new FormDataBuilder().left(0).right(0, 32).top(0).bottom(0, 32).build());
 		descTextComp.setLayoutData(new FormDataBuilder().left(packageIcon).right(100).top(0).bottom(100).build());
