@@ -25,6 +25,7 @@ public class FileEntrySelectPage extends DREPage {
 		PREFS_TARGET_FILES_KEY = FileEntrySelectPage.class.getName() + ".target.files", //$NON-NLS-1$
 		PREFS_SOURCE_FILES_KEY = FileEntrySelectPage.class.getName() + ".source.files", //$NON-NLS-1$
 		PREFS_SAME_TARGET_KEY = FileEntrySelectPage.class.getName() + ".sametarget", //$NON-NLS-1$
+		PREFS_EXCLUDE_TARGET_KEY = FileEntrySelectPage.class.getName() + ".excludetarget", //$NON-NLS-1$
 		PREFS_USE_EXTENSION_FILTER_KEY = FileEntrySelectPage.class.getName() + ".use.extfilter",
 		PREFS_EXTENSION_FILTER_KEY = FileEntrySelectPage.class.getName() + ".extfilter"
 		;
@@ -39,6 +40,7 @@ public class FileEntrySelectPage extends DREPage {
 	private SashForm rootComp;
 	private FileDropListViewer targetFileListViewer, storageFileListViewer;
 	private Button sameTargetCheck;
+	private Button excludeTargetCheck;
 	private Button extFilterCheck;
 	private Text extFilterText;
 
@@ -52,6 +54,7 @@ public class FileEntrySelectPage extends DREPage {
 		prefs.setDefault(PREFS_TARGET_FILES_KEY, ""); //$NON-NLS-1$
 		prefs.setDefault(PREFS_SOURCE_FILES_KEY, ""); //$NON-NLS-1$
 		prefs.setDefault(PREFS_SAME_TARGET_KEY, true);
+		prefs.setDefault(PREFS_EXCLUDE_TARGET_KEY, false);
 		prefs.setDefault(PREFS_USE_EXTENSION_FILTER_KEY, false);
 		prefs.setDefault(PREFS_EXTENSION_FILTER_KEY, DEFAULT_EXTENSION_FILTER);
 		prefs.setDefault(PREFS_TARGET_FILES_KEY + ".save", true); //$NON-NLS-1$
@@ -93,8 +96,12 @@ public class FileEntrySelectPage extends DREPage {
 		sameTargetCheck.setText(messages.getString("FileEntrySelectPage.TARGET_AS_SOURCE_BUTTON_TEXT"));
 		sameTargetCheck.addSelectionListener(UPDATE_CONTENTS_ENABLED);
 
+		excludeTargetCheck = new Button(storageComp, SWT.CHECK);
+		excludeTargetCheck.setText(messages.getString("FileEntrySelectPage.EXCLUDE_TARGET_FROM_SOURCE_BUTTON_TEXT"));
+
 		storageFileListViewer.getControl().setLayoutData(new FormDataBuilder().left(0).right(100).top(0).bottom(sameTargetCheck).build());
-		sameTargetCheck.setLayoutData(new FormDataBuilder().left(0).right(100).bottom(100).build());
+		sameTargetCheck.setLayoutData(new FormDataBuilder().left(0).right(100).bottom(excludeTargetCheck).build());
+		excludeTargetCheck.setLayoutData(new FormDataBuilder().left(0).right(100).bottom(100).build());
 
 		Composite extFilterComp = new Composite(rightComp, SWT.NONE);
 		{
@@ -114,6 +121,7 @@ public class FileEntrySelectPage extends DREPage {
 		extFilterComp.setLayoutData(new FormDataBuilder().left(0).right(100).bottom(100).build());
 
 		sameTargetCheck.setSelection(prefs.getBoolean(PREFS_SAME_TARGET_KEY));
+		excludeTargetCheck.setSelection(prefs.getBoolean(PREFS_EXCLUDE_TARGET_KEY));
 		extFilterCheck.setSelection(prefs.getBoolean(PREFS_USE_EXTENSION_FILTER_KEY));
 		extFilterText.setText(prefs.getString(PREFS_EXTENSION_FILTER_KEY));
 		if (!prefs.getString(PREFS_TARGET_FILES_KEY).isEmpty()) {
@@ -141,6 +149,7 @@ public class FileEntrySelectPage extends DREPage {
 	void hiddened() {
 		PreferenceStore prefs = frame.getPreferences();
 		prefs.setValue(PREFS_SAME_TARGET_KEY, sameTargetCheck.getSelection());
+		prefs.setValue(PREFS_EXCLUDE_TARGET_KEY, excludeTargetCheck.getSelection());
 		prefs.setValue(PREFS_USE_EXTENSION_FILTER_KEY, extFilterCheck.getSelection());
 		prefs.setValue(PREFS_EXTENSION_FILTER_KEY, extFilterText.getText());
 		if (prefs.getBoolean(PREFS_TARGET_FILES_KEY + ".save")) //$NON-NLS-1$
@@ -173,6 +182,13 @@ public class FileEntrySelectPage extends DREPage {
 				storageFileListViewer.getExtPathList();
 	}
 
+	/**
+	 * 検出対象にも含まれるファイルを探索先から除くかどうか。検出対象をそのまま探索先にするときは、常にfalseになる。
+	 */
+	boolean isExcludeTargetFromStorage() {
+		return !sameTargetCheck.getSelection() && excludeTargetCheck.getSelection();
+	}
+
 	PathFilter getPathFilter() {
 		if (extFilterCheck.getSelection()) {
 			final Pattern pattern = Pattern.compile(extFilterText.getText());
@@ -189,6 +205,7 @@ public class FileEntrySelectPage extends DREPage {
 
 	private void updateContentsEnabled() {
 		storageFileListViewer.setEnabled(!sameTargetCheck.getSelection());
+		excludeTargetCheck.setEnabled(!sameTargetCheck.getSelection());
 		extFilterText.setEnabled(extFilterCheck.getSelection());
 	}
 

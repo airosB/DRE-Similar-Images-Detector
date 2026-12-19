@@ -1,11 +1,14 @@
 package jp.thisnor.dre.core;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -15,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 public class WholeTask implements Callable<List<SimilarGroup>> {
 	private final List<String> targetList, storageList;
 	private final PathFilter filter;
+	private final boolean excludeTargetFromStorage;
 	private final MeasurerPackage mpack;
 	private final int numThreads;
 	private final ProgressListener logger;
@@ -53,11 +57,13 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 
 	public WholeTask(
 			List<String> targetList, List<String> storageList, PathFilter filter,
+			boolean excludeTargetFromStorage,
 			MeasurerPackage mpack, int numThreads,
 			ProgressListener logger, Locale locale) {
 		this.targetList = targetList;
 		this.storageList = storageList;
 		this.filter = filter;
+		this.excludeTargetFromStorage = excludeTargetFromStorage;
 		this.mpack = mpack;
 		this.numThreads = numThreads;
 		this.logger = logger;
@@ -129,6 +135,10 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 		} catch (InterruptedException e) {
 			executor.shutdownNow();
 			throw e;
+		}
+
+		if (excludeTargetFromStorage && storageEntryList != targetEntryList) {
+			removeTargetFilesFromStorage(targetEntryList, storageEntryList);
 		}
 
 		if (targetEntryList.isEmpty()) {
@@ -301,6 +311,21 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 //		outputSimilarPairs(simGroupList);
 
 		return simGroupList;
+	}
+
+	/**
+	 * 検出対象にも含まれるファイルを、探索先のリストから取り除く。
+	 * 探索先のフォルダーの下に検出対象のフォルダーがあるとき、検出対象のファイルどうしが互いに見つかるのを防ぐためのもの。
+	 * 比較にはFile.equalsを使うので、Windowsでは大文字と小文字の違いは同じパスとして扱われる。
+	 */
+	private static void removeTargetFilesFromStorage(List<MeasureEntry> targetEntryList, List<MeasureEntry> storageEntryList) {
+		Set<File> targetFiles = new HashSet<File>(targetEntryList.size() * 2);
+		for (MeasureEntry entry : targetEntryList) {
+			targetFiles.add(new File(entry.fileEntry.getPath()).getAbsoluteFile());
+		}
+		for (Iterator<MeasureEntry> it = storageEntryList.iterator(); it.hasNext(); ) {
+			if (targetFiles.contains(new File(it.next().fileEntry.getPath()).getAbsoluteFile())) it.remove();
+		}
 	}
 
 	public List<SimilarGroup> getResult() {
