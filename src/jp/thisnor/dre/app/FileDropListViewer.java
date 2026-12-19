@@ -37,10 +37,12 @@ import org.eclipse.swt.events.PaintListener;
 import org.eclipse.swt.events.SelectionAdapter;
 import org.eclipse.swt.events.SelectionEvent;
 import org.eclipse.swt.events.SelectionListener;
+import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.ImageData;
 import org.eclipse.swt.graphics.Point;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.FormLayout;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Combo;
@@ -277,6 +279,7 @@ class FileDropListViewer {
 	private void setExcluded(TableItem item, boolean excluded) {
 		TableEditor editor = (TableEditor)item.getData(TABLE_EXCLUDE_EDITOR_KEY);
 		if (editor != null) ((Combo)editor.getEditor()).select(excluded ? STATE_DISABLED_INDEX : STATE_ENABLED_INDEX);
+		updateEditorBackground(item);
 	}
 
 	void dispose() {
@@ -511,8 +514,16 @@ class FileDropListViewer {
 	private final Listener FILE_TABLE_MENU_DETECT_LISTENER = new Listener() {
 		public void handleEvent(Event event) {
 			Point p = fileTable.toControl(event.x, event.y);
-			TableItem item = fileTable.getItem(p);
-			event.doit = item != null && item != appendDirItem && item != appendFileItem;
+			// Table#getItem(Point)は項目の文字や画像の上でないと行を返さないことがあるので、縦位置だけで行を探す。
+			boolean onEntry = false;
+			for (int i = 0; i < fileTable.getItemCount() - 2; i++) {
+				Rectangle bounds = fileTable.getItem(i).getBounds();
+				if (p.y >= bounds.y && p.y < bounds.y + bounds.height) {
+					onEntry = true;
+					break;
+				}
+			}
+			event.doit = onEntry;
 		}
 	};
 
@@ -539,8 +550,29 @@ class FileDropListViewer {
 	private final Listener FILE_TABLE_ERASE_ITEM_LISTENER = new Listener() {
 		public void handleEvent(Event event) {
 			event.detail &= ~SWT.FOREGROUND;
+			TableItem item = (TableItem)event.item;
+			if (item == appendDirItem || item == appendFileItem) return;
+			// 「無効」にした項目は、行全体を薄いグレーで塗る。選択中の行は選択色を残す。
+			if ((event.detail & SWT.SELECTED) == 0 && isExcluded(item)) {
+				event.gc.setBackground(getExcludedBackground());
+				event.gc.fillRectangle(event.x, event.y, event.width, event.height);
+			}
 		}
 	};
+
+	private Color getExcludedBackground() {
+		return Display.getDefault().getSystemColor(SWT.COLOR_WIDGET_BACKGROUND);
+	}
+
+	/**
+	 * 行に重ねて置いたチェックボックスの背景を、行の色に合わせる。
+	 */
+	private void updateEditorBackground(TableItem item) {
+		TableEditor editor = (TableEditor)item.getData(TABLE_EDITOR_KEY);
+		if (editor != null) {
+			editor.getEditor().setBackground(isExcluded(item) ? getExcludedBackground() : null);
+		}
+	}
 
 	private final Listener FILE_TABLE_PAINT_ITEM_LISTENER = new Listener() {
 		public void handleEvent(Event event) {
@@ -680,6 +712,7 @@ class FileDropListViewer {
 		@Override
 		public void widgetSelected(SelectionEvent event) {
 			listChanged = true;
+			updateEditorBackground((TableItem)((Combo)event.widget).getData());
 			fileTable.redraw();
 		}
 	};
