@@ -10,6 +10,9 @@ import jp.thisnor.dre.core.Messages;
 import org.eclipse.jface.preference.PreferenceStore;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StackLayout;
+import org.eclipse.swt.events.ControlAdapter;
+import org.eclipse.swt.events.ControlEvent;
+import org.eclipse.swt.events.ControlListener;
 import org.eclipse.swt.events.SelectionAdapter;
 import org.eclipse.swt.events.SelectionEvent;
 import org.eclipse.swt.events.SelectionListener;
@@ -18,6 +21,7 @@ import org.eclipse.swt.events.ShellEvent;
 import org.eclipse.swt.events.ShellListener;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Font;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.layout.FormAttachment;
 import org.eclipse.swt.layout.FormData;
@@ -30,6 +34,7 @@ import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Group;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.MessageBox;
+import org.eclipse.swt.widgets.Monitor;
 import org.eclipse.swt.widgets.Shell;
 
 class DREFrame {
@@ -39,7 +44,13 @@ class DREFrame {
 	private static final String
 		PREFS_LANGUAGE_KEY = DREFrame.class.getName() + ".lang",
 		PREFS_SHELL_WIDTH_KEY = DREFrame.class.getName() + ".width",
-		PREFS_SHELL_HEIGHT_KEY = DREFrame.class.getName() + ".height";
+		PREFS_SHELL_HEIGHT_KEY = DREFrame.class.getName() + ".height",
+		PREFS_SHELL_X_KEY = DREFrame.class.getName() + ".x",
+		PREFS_SHELL_Y_KEY = DREFrame.class.getName() + ".y",
+		PREFS_SHELL_MAXIMIZED_KEY = DREFrame.class.getName() + ".maximized";
+
+	// 保存した位置がこれだけ画面に重なっていれば、そのまま使う
+	private static final int VISIBLE_MARGIN = 100;
 
 	private PreferenceStore prefs;
 	private Messages messages;
@@ -49,6 +60,8 @@ class DREFrame {
 	private DREPage currentPage;
 
 	private Shell shell;
+	// 最大化も最小化もしていないときの位置と大きさ。終了時にこれを保存する
+	private Rectangle normalBounds;
 	private Composite titleBar;
 	private Label pageTitleLabel;
 	private Label pageDescLabel;
@@ -133,7 +146,8 @@ class DREFrame {
 		Display display = Display.getDefault();
 		shell = new Shell(display);
 		shell.setText(Application.APP_NAME + " " + Application.VERSION);
-		shell.setSize(prefs.getInt(PREFS_SHELL_WIDTH_KEY), prefs.getInt(PREFS_SHELL_HEIGHT_KEY));
+		shell.addControlListener(SHELL_MOVED_OR_RESIZED);
+		restoreShellBounds(display);
 		{
 			FormLayout l = new FormLayout();
 			shell.setLayout(l);
@@ -159,6 +173,46 @@ class DREFrame {
 			page.dispose();
 		}
 		display.dispose();
+	}
+
+	private void restoreShellBounds(Display display) {
+		int width = prefs.getInt(PREFS_SHELL_WIDTH_KEY);
+		int height = prefs.getInt(PREFS_SHELL_HEIGHT_KEY);
+		if (prefs.contains(PREFS_SHELL_X_KEY) && prefs.contains(PREFS_SHELL_Y_KEY)) {
+			Rectangle saved = new Rectangle(
+					prefs.getInt(PREFS_SHELL_X_KEY), prefs.getInt(PREFS_SHELL_Y_KEY), width, height);
+			if (isOnAnyMonitor(display, saved)) {
+				shell.setBounds(saved);
+			} else {
+				// 保存した位置のモニターが外されているときは、メインのモニターの中央に出す
+				Rectangle area = display.getPrimaryMonitor().getClientArea();
+				width = Math.min(width, area.width);
+				height = Math.min(height, area.height);
+				shell.setBounds(
+						area.x + (area.width - width) / 2,
+						area.y + (area.height - height) / 2,
+						width, height);
+			}
+		} else {
+			// 位置を保存していない古い設定ファイルでは、これまでどおりOSに位置を任せる
+			shell.setSize(width, height);
+		}
+		normalBounds = shell.getBounds();
+		if (prefs.getBoolean(PREFS_SHELL_MAXIMIZED_KEY)) {
+			shell.setMaximized(true);
+		}
+	}
+
+	// タイトルバーのあたりが、どれかのモニターに十分重なっているかを調べる
+	private static boolean isOnAnyMonitor(Display display, Rectangle bounds) {
+		Rectangle titleArea = new Rectangle(bounds.x, bounds.y, bounds.width, VISIBLE_MARGIN / 2);
+		for (Monitor monitor : display.getMonitors()) {
+			Rectangle overlap = monitor.getClientArea().intersection(titleArea);
+			if (overlap.width >= VISIBLE_MARGIN && overlap.height > 0) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private <T extends DREPage> void putPage(Class<T> cls, T obj) {
@@ -287,8 +341,32 @@ class DREFrame {
 			event.doit = (ret == SWT.YES);
 			if (event.doit) {
 				setActivePage(null);
-				prefs.setValue(PREFS_SHELL_WIDTH_KEY, shell.getSize().x);
-				prefs.setValue(PREFS_SHELL_HEIGHT_KEY, shell.getSize().y);
+				if (normalBounds != null) {
+					prefs.setValue(PREFS_SHELL_X_KEY, normalBounds.x);
+					prefs.setValue(PREFS_SHELL_Y_KEY, normalBounds.y);
+					prefs.setValue(PREFS_SHELL_WIDTH_KEY, normalBounds.width);
+					prefs.setValue(PREFS_SHELL_HEIGHT_KEY, normalBounds.height);
+				}
+				prefs.setValue(PREFS_SHELL_MAXIMIZED_KEY, shell.getMaximized());
+			}
+		}
+	};
+
+	// 最大化中と最小化中の位置は、次回の起動に使えないので記録しない
+	private final ControlListener SHELL_MOVED_OR_RESIZED = new ControlAdapter() {
+		@Override
+		public void controlMoved(ControlEvent event) {
+			recordNormalBounds();
+		}
+
+		@Override
+		public void controlResized(ControlEvent event) {
+			recordNormalBounds();
+		}
+
+		private void recordNormalBounds() {
+			if (!shell.getMaximized() && !shell.getMinimized()) {
+				normalBounds = shell.getBounds();
 			}
 		}
 	};
