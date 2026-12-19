@@ -40,6 +40,7 @@ import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.ImageData;
+import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.layout.FormLayout;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Combo;
@@ -166,6 +167,7 @@ class FileDropListViewer {
 		removeMenuItem.addSelectionListener(FILE_TABLE_REMOVE_ITEM_LISTENER);
 		removeMenuItem.setAccelerator(SWT.DEL);
 		fileTable.setMenu(fileTableMenu);
+		fileTable.addListener(SWT.MenuDetect, FILE_TABLE_MENU_DETECT_LISTENER);
 
 		fileTable.setLayoutData(new FormDataBuilder().left(0).right(100).top(0).bottom(100).build());
 
@@ -500,6 +502,17 @@ class FileDropListViewer {
 				if (excludeEditorCtrl != null)
 					excludeEditorCtrl.getEditor().redraw();
 			}
+		}
+	};
+
+	/**
+	 * リストの余白や「フォルダ追加」「ファイル追加」の行では、コンテキストメニューを出さない。
+	 */
+	private final Listener FILE_TABLE_MENU_DETECT_LISTENER = new Listener() {
+		public void handleEvent(Event event) {
+			Point p = fileTable.toControl(event.x, event.y);
+			TableItem item = fileTable.getItem(p);
+			event.doit = item != null && item != appendDirItem && item != appendFileItem;
 		}
 	};
 

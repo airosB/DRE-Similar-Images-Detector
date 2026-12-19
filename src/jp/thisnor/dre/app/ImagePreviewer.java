@@ -62,7 +62,6 @@ public class ImagePreviewer {
 	private int loupeX, loupeY;
 	private int loupeWidth, loupeHeight;
 	private double loupeZoom;
-	private boolean mouseDown;
 
 	private static final int MAX_NUM_CACHED_IMAGES = 16;
 	private static class ImageCache {
@@ -232,11 +231,8 @@ public class ImagePreviewer {
 	void setLoupeEnabled(boolean enabled) {
 		loupeEnabled = enabled;
 		loupeButton.setSelection(enabled);
+		loupeButton.update();
 		canvas.redraw();
-	}
-
-	void setMouseDown(boolean down) {
-		mouseDown = down;
 	}
 
 	boolean getLoupeEnabled() {
@@ -355,21 +351,15 @@ public class ImagePreviewer {
 
 		@Override
 		public void mouseDown(MouseEvent event) {
-			if (event.button == 1) {
-				mouseDown = true;
-			}
 		}
 
 		@Override
 		public void mouseUp(MouseEvent event) {
-			if (event.button == 1) {
-				mouseDown = false;
-			}
 		}
 
 		@Override
 		public void mouseMove(MouseEvent event) {
-			if (loupeEnabled && mouseDown) {
+			if (loupeEnabled) {
 				setLoupePosition(event.x, event.y);
 			}
 		}

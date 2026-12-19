@@ -23,6 +23,8 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.events.KeyAdapter;
 import org.eclipse.swt.events.KeyEvent;
+import org.eclipse.swt.events.DisposeEvent;
+import org.eclipse.swt.events.DisposeListener;
 import org.eclipse.swt.events.KeyListener;
 import org.eclipse.swt.events.MenuAdapter;
 import org.eclipse.swt.events.MenuEvent;
@@ -33,6 +35,8 @@ import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.layout.FormLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.Listener;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.MenuItem;
@@ -72,6 +76,13 @@ class SimilarEntrySelectPage extends DREPage {
 	void createContents(Composite parent) {
 		rootComp = new SashForm(parent, SWT.HORIZONTAL);
 		rootComp.setSashWidth(8);
+		Display.getDefault().addFilter(SWT.KeyDown, LOUPE_KEY_FILTER);
+		rootComp.addDisposeListener(new DisposeListener() {
+			@Override
+			public void widgetDisposed(DisposeEvent event) {
+				Display.getDefault().removeFilter(SWT.KeyDown, LOUPE_KEY_FILTER);
+			}
+		});
 
 		SashForm entryTableComp = new SashForm(rootComp, SWT.VERTICAL);
 		entryTableComp.setSashWidth(8);
@@ -478,14 +489,22 @@ class SimilarEntrySelectPage extends DREPage {
 		}
 	};
 
+	// フォーカスがどこにあっても、このページが見えているあいだはF3でルーペを切り替える
+	private final Listener LOUPE_KEY_FILTER = new Listener() {
+		@Override
+		public void handleEvent(Event event) {
+			if (event.keyCode != SWT.F3 || previewer == null) return;
+			if (rootComp.isDisposed() || !rootComp.isVisible()) return;
+			if (rootComp.getShell() != Display.getDefault().getActiveShell()) return;
+			previewer.setLoupeEnabled(!previewer.getLoupeEnabled());
+			event.doit = false;
+		}
+	};
+
 	private final KeyListener COMMON_TABLE_KEY_LISTENER = new KeyListener() {
 		@Override
 		public void keyPressed(KeyEvent event) {
 			switch (event.keyCode) {
-			case SWT.CTRL:
-				previewer.setLoupeEnabled(true);
-				previewer.setMouseDown(true);
-				break;
 /*
 			case SWT.ARROW_UP:
 				if (previewer.getLoupeEnabled()) {
@@ -510,12 +529,6 @@ class SimilarEntrySelectPage extends DREPage {
 
 		@Override
 		public void keyReleased(KeyEvent event) {
-			switch (event.keyCode) {
-			case SWT.CTRL:
-				previewer.setLoupeEnabled(false);
-				previewer.setMouseDown(false);
-				break;
-			}
 		}
 	};
 }
