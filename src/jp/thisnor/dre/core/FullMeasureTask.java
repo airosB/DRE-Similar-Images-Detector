@@ -6,19 +6,22 @@ import java.util.List;
 
 public class FullMeasureTask implements Runnable {
 	private final Measurer measurer;
-	private final List<MeasureEntry> targetList, storageList;
+	/* measurerがPackableMeasurerでないときはnullになる */
+	private final PackableMeasurer packableMeasurer;
+	private final SortedEntryList targetList, storageList;
 	private final int threshold;
 	private final SynchronizedCounter counter;
 	private final ProgressListener logger;
 
-	public FullMeasureTask(
-			List<MeasureEntry> targetList,
-			List<MeasureEntry> storageList,
+	FullMeasureTask(
+			SortedEntryList targetList,
+			SortedEntryList storageList,
 			Measurer measurer,
 			int threshold,
 			SynchronizedCounter counter,
 			ProgressListener logger) {
 		this.measurer = measurer;
+		this.packableMeasurer = targetList.packed != null ? (PackableMeasurer)measurer : null;
 		this.targetList = targetList;
 		this.storageList = storageList;
 		this.threshold = threshold;
@@ -34,37 +37,48 @@ public class FullMeasureTask implements Runnable {
 		}
 	}
 
+	/**
+	 * 比べる元のindex1番目と、比べる先のindex2番目を比べる。
+	 * PackableMeasurerなら、まとめたデータを番号で比べる。
+	 */
+	private int measure(int index1, int index2) {
+		if (packableMeasurer != null) {
+			return packableMeasurer.measurePacked(storageList.packed, index2, targetList.packed, index1, threshold);
+		}
+		return measurer.measure(storageList.entries.get(index2).data, targetList.entries.get(index1).data, threshold);
+	}
+
 	private void runWithUniList() {
+		List<MeasureEntry> entries = targetList.entries;
+		int[] firstDistance = targetList.firstDistance, pathId = targetList.pathId;
+		int size = firstDistance.length;
 		int index;
-		while ((index = counter.countup()) < targetList.size()) {
-			MeasureEntry tarEntry = targetList.get(index);
-			MeasureEntry stEntry;
+		while ((index = counter.countup()) < size) {
+			MeasureEntry tarEntry = entries.get(index);
 			List<SimilarEntry> simList = null;
-			int index2 = index + 1;
-			while (index2 < storageList.size() &&
-					(stEntry = storageList.get(index2)).firstDistance <= tarEntry.firstDistance + threshold) {
-				if (!stEntry.fileEntry.getPath().equals(tarEntry.fileEntry.getPath())) {
-					try {
-						int realDistance = measurer.measure(stEntry.data, tarEntry.data, threshold);
-						if (realDistance <= threshold) {
-							if (simList == null) simList = Collections.synchronizedList(new ArrayList<SimilarEntry>(2));
-							simList.add(new SimilarEntry(stEntry.fileEntry, realDistance));
-							synchronized (stEntry) {
-								if (stEntry.simList == null)
-									stEntry.simList = Collections.synchronizedList(new ArrayList<SimilarEntry>(2));
-								stEntry.simList.add(new SimilarEntry(tarEntry.fileEntry, realDistance));
-							}
+			for (int index2 = index + 1;
+					index2 < size && firstDistance[index2] <= firstDistance[index] + threshold;
+					index2++) {
+				if (pathId[index2] == pathId[index]) continue;
+				try {
+					int realDistance = measure(index, index2);
+					if (realDistance <= threshold) {
+						MeasureEntry stEntry = entries.get(index2);
+						if (simList == null) simList = Collections.synchronizedList(new ArrayList<SimilarEntry>(2));
+						simList.add(new SimilarEntry(stEntry.fileEntry, realDistance));
+						synchronized (stEntry) {
+							if (stEntry.simList == null)
+								stEntry.simList = Collections.synchronizedList(new ArrayList<SimilarEntry>(2));
+							stEntry.simList.add(new SimilarEntry(tarEntry.fileEntry, realDistance));
 						}
-					} catch (Exception e) {
-						e.printStackTrace();
-						logger.log(String.format(
-								"%s, %s: %s",
-								tarEntry.fileEntry.getPath(), stEntry.fileEntry.getPath(),
-								ExceptionDescriber.describe(e)));
-						continue;
 					}
+				} catch (Exception e) {
+					e.printStackTrace();
+					logger.log(String.format(
+							"%s, %s: %s",
+							tarEntry.fileEntry.getPath(), entries.get(index2).fileEntry.getPath(),
+							ExceptionDescriber.describe(e)));
 				}
-				index2++;
 			}
 			if (simList != null) {
 				synchronized (tarEntry) {
@@ -80,44 +94,45 @@ public class FullMeasureTask implements Runnable {
 	}
 
 	private void runWithSeparatedList() {
-		int indexInStorageList0 = findIndex(storageList, targetList.get(0).firstDistance);
+		int[] tarFirstDistance = targetList.firstDistance, tarPathId = targetList.pathId;
+		int[] stFirstDistance = storageList.firstDistance, stPathId = storageList.pathId;
+		int stSize = stFirstDistance.length;
+		int indexInStorageList0 = findIndex(stFirstDistance, tarFirstDistance[0]);
 		int index;
-		while ((index = counter.countup()) < targetList.size()) {
-			MeasureEntry tarEntry = targetList.get(index);
-			MeasureEntry stEntry;
+		while ((index = counter.countup()) < tarFirstDistance.length) {
+			int tarDistance = tarFirstDistance[index];
+			/* findIndexは末尾の次を返すことがあるので、そのときも1つ戻す */
 			while (indexInStorageList0 > 0 &&
-					(stEntry = storageList.get(indexInStorageList0)).firstDistance > tarEntry.firstDistance - threshold) {
+					(indexInStorageList0 >= stSize || stFirstDistance[indexInStorageList0] > tarDistance - threshold)) {
 				indexInStorageList0--;
 			}
-			while (indexInStorageList0 < storageList.size() &&
-					(stEntry = storageList.get(indexInStorageList0)).firstDistance < tarEntry.firstDistance - threshold) {
+			while (indexInStorageList0 < stSize &&
+					stFirstDistance[indexInStorageList0] < tarDistance - threshold) {
 				indexInStorageList0++;
 			}
-			int indexInStorageList = indexInStorageList0;
 			List<SimilarEntry> simList = null;
-			while (indexInStorageList < storageList.size() &&
-					(stEntry = storageList.get(indexInStorageList)).firstDistance <= tarEntry.firstDistance + threshold) {
-				if (!stEntry.fileEntry.getPath().equals(tarEntry.fileEntry.getPath())) {
-					int realDistance = measurer.measure(stEntry.data, tarEntry.data, threshold);
-					if (realDistance <= threshold) {
-						if (simList == null) simList = Collections.synchronizedList(new ArrayList<SimilarEntry>(2));
-						simList.add(new SimilarEntry(stEntry.fileEntry, realDistance));
-					}
+			for (int indexInStorageList = indexInStorageList0;
+					indexInStorageList < stSize && stFirstDistance[indexInStorageList] <= tarDistance + threshold;
+					indexInStorageList++) {
+				if (stPathId[indexInStorageList] == tarPathId[index]) continue;
+				int realDistance = measure(index, indexInStorageList);
+				if (realDistance <= threshold) {
+					if (simList == null) simList = Collections.synchronizedList(new ArrayList<SimilarEntry>(2));
+					simList.add(new SimilarEntry(storageList.entries.get(indexInStorageList).fileEntry, realDistance));
 				}
-				indexInStorageList++;
 			}
 			if (simList != null) {
-				tarEntry.simList = simList;
+				targetList.entries.get(index).simList = simList;
 			}
 			if (Thread.interrupted()) return;
 		}
 	}
 
-	private static int findIndex(List<MeasureEntry> entryList, int targetFirstSim) {
-		int lo = 0, hi = entryList.size();
+	private static int findIndex(int[] firstDistance, int targetFirstSim) {
+		int lo = 0, hi = firstDistance.length;
 		while (lo < hi) {
 			int m = (hi - lo) / 2 + lo;
-			int fsim = entryList.get(m).firstDistance;
+			int fsim = firstDistance[m];
 			if (fsim > targetFirstSim) {
 				hi = m;
 			} else if (fsim < targetFirstSim) {
@@ -126,7 +141,7 @@ public class FullMeasureTask implements Runnable {
 				break;
 			}
 		}
-		while (lo > 0 && entryList.get(lo - 1).firstDistance >= targetFirstSim)
+		while (lo > 0 && firstDistance[lo - 1] >= targetFirstSim)
 			--lo;
 		return lo;
 	}

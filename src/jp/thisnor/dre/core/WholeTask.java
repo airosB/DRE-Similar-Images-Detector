@@ -4,10 +4,12 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -253,13 +255,21 @@ public class WholeTask implements Callable<List<SimilarGroup>> {
 		if (targetEntryList != storageEntryList)
 			Collections.sort(storageEntryList, MEASURE_ENTRY_COMPARATOR);
 
+		// 比較のループで読む値を、並べ替えた順の配列に移す。比べる元と比べる先が同じ一覧なら、同じものを使う
+		Map<String, Integer> pathIdMap = new HashMap<String, Integer>(
+				(targetEntryList.size() + (targetEntryList != storageEntryList ? storageEntryList.size() : 0)) * 2);
+		SortedEntryList sortedTargetList = new SortedEntryList(targetEntryList, measurer, pathIdMap);
+		SortedEntryList sortedStorageList = targetEntryList != storageEntryList ?
+				new SortedEntryList(storageEntryList, measurer, pathIdMap) : sortedTargetList;
+		pathIdMap = null;
+
 		// Full-measure
 		int threshold = mpack.getOptionMap().containsKey("threshold") ?
 				Integer.parseInt(mpack.getOptionMap().get("threshold").getValue()) : Integer.MAX_VALUE;
 		executor = newWorkerPool(numThreads);
 		counter = new SynchronizedCounter();
 		for (int i = 0; i < numThreads; i++) {
-			executor.submit(new FullMeasureTask(targetEntryList, storageEntryList, measurer, threshold, counter, logger));
+			executor.submit(new FullMeasureTask(sortedTargetList, sortedStorageList, measurer, threshold, counter, logger));
 		}
 		executor.shutdown();
 		try {

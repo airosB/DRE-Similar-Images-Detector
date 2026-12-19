@@ -17,8 +17,9 @@ import jp.thisnor.dre.core.LoadProfiler;
 import jp.thisnor.dre.core.MeasureCache;
 import jp.thisnor.dre.core.Measurer;
 import jp.thisnor.dre.core.MeasurerPackage;
+import jp.thisnor.dre.core.PackableMeasurer;
 
-public class LLSMeasurer implements Measurer {
+public class LLSMeasurer implements PackableMeasurer {
 	/* キャッシュ保管場所 */
 	private static final File CACHE_FILE = new File("cache/jp.thisnor.dre.lls.cache.sqlite3");
 	/*
@@ -226,6 +227,122 @@ public class LLSMeasurer implements Measurer {
 		default:
 			throw new IllegalStateException();
 		}
+	}
+
+	/*
+	 * packでまとめたデータ。pixelsは1枚64個ずつ、blocksは8×8を2×2ずつ合計した4×4の値を1枚16個ずつ並べる。
+	 * blocksどうしの差から本当の距離の下限が整数のまま正確に出るので、遠い組はpixelsを読まずに落とせる。
+	 * 1つのブロックの4画素の差をd1～d4とすると、ブロックの合計の差はd1+d2+d3+d4になり、次が成り立つ。
+	 * ユークリッド距離は (d1+d2+d3+d4)^2 <= 4(d1^2+d2^2+d3^2+d4^2) から、ブロックの差の2乗の和が距離の2乗の4倍以下になる。
+	 * マンハッタン距離は |d1+d2+d3+d4| <= |d1|+|d2|+|d3|+|d4| から、ブロックの差の絶対値の和が距離以下になる。
+	 * チェビシェフ距離は |d1+d2+d3+d4| <= 4max|di| から、ブロックの差の絶対値の最大が距離の4倍以下になる。
+	 */
+	private static final class Packed {
+		final byte[] pixels;
+		final short[] blocks;
+
+		Packed(byte[] pixels, short[] blocks) {
+			this.pixels = pixels;
+			this.blocks = blocks;
+		}
+	}
+
+	/*
+	 * ユークリッド距離の最大値は sqrt(64 * 254^2) = 2032 になる。
+	 * しきい値がこれ以上のときは、どの組もしきい値以下なので、途中で打ち切らずに全部足す。
+	 * 打ち切りの値を2乗するときに、intの範囲を超えないようにするためでもある。
+	 */
+	private static final int EUCLIDEAN_MAX = 2032;
+
+	@Override
+	public Object pack(Object[] dataArray) {
+		int size = dataArray.length;
+		byte[] pixels = new byte[size * 64];
+		short[] blocks = new short[size * 16];
+		for (int n = 0; n < size; n++) {
+			byte[] data = (byte[])dataArray[n];
+			System.arraycopy(data, 0, pixels, n * 64, 64);
+			for (int y = 0; y < 8; y++) {
+				for (int x = 0; x < 8; x++) {
+					blocks[n * 16 + (y >> 1) * 4 + (x >> 1)] += data[y * 8 + x];
+				}
+			}
+		}
+		return new Packed(pixels, blocks);
+	}
+
+	@Override
+	public int measurePacked(Object packed1, int index1, Object packed2, int index2, int threshold) {
+		Packed p1 = (Packed)packed1, p2 = (Packed)packed2;
+		byte[] a = p1.pixels, b = p2.pixels;
+		short[] ba = p1.blocks, bb = p2.blocks;
+		int ia = index1 * 64, ib = index2 * 64;
+		int ja = index1 * 16, jb = index2 * 16;
+		switch (distType) {
+		case DISTTYPE_EUCLIDEAN: {
+			if (threshold >= EUCLIDEAN_MAX) return euclidean(a, ia, b, ib, Integer.MAX_VALUE);
+			int th = (threshold + 1) * (threshold + 1);
+			/* ブロックの差の2乗の和が4thに届いたら、距離の2乗はth以上になり、距離はしきい値を超える */
+			int th4 = th * 4, bsum = 0;
+			for (int k = 0; k < 16; k += 4) {
+				int e0 = ba[ja + k] - bb[jb + k], e1 = ba[ja + k + 1] - bb[jb + k + 1];
+				int e2 = ba[ja + k + 2] - bb[jb + k + 2], e3 = ba[ja + k + 3] - bb[jb + k + 3];
+				bsum += e0 * e0 + e1 * e1 + e2 * e2 + e3 * e3;
+				if (bsum >= th4) return Integer.MAX_VALUE;
+			}
+			return euclidean(a, ia, b, ib, th);
+		}
+		case DISTTYPE_MANHATTAN: {
+			int bsum = 0;
+			for (int k = 0; k < 16; k++) {
+				bsum += Math.abs(ba[ja + k] - bb[jb + k]);
+			}
+			if (bsum > threshold) return Integer.MAX_VALUE;
+			int sum = 0;
+			for (int k = 0; k < 64; k += 8) {
+				sum += Math.abs(a[ia + k] - b[ib + k]) + Math.abs(a[ia + k + 1] - b[ib + k + 1])
+						+ Math.abs(a[ia + k + 2] - b[ib + k + 2]) + Math.abs(a[ia + k + 3] - b[ib + k + 3])
+						+ Math.abs(a[ia + k + 4] - b[ib + k + 4]) + Math.abs(a[ia + k + 5] - b[ib + k + 5])
+						+ Math.abs(a[ia + k + 6] - b[ib + k + 6]) + Math.abs(a[ia + k + 7] - b[ib + k + 7]);
+				if (sum > threshold) return Integer.MAX_VALUE;
+			}
+			return sum;
+		}
+		case DISTTYPE_CHEBYSHEV: {
+			long limit = 4L * threshold;
+			for (int k = 0; k < 16; k++) {
+				if (Math.abs(ba[ja + k] - bb[jb + k]) > limit) return Integer.MAX_VALUE;
+			}
+			int max = 0;
+			for (int k = 0; k < 64; k += 8) {
+				for (int m = k; m < k + 8; m++) {
+					int d = Math.abs(a[ia + m] - b[ib + m]);
+					if (d > max) max = d;
+				}
+				if (max > threshold) return Integer.MAX_VALUE;
+			}
+			return max;
+		}
+		default:
+			throw new IllegalStateException();
+		}
+	}
+
+	/*
+	 * 2乗の和がthに届いたところで打ち切る。届かなければ、measureと同じく2乗の和の平方根を切り捨てた値を返す。
+	 * 8画素ずつ足してから比べるのは、ループを短くして速くするため。届いたかどうかの判定は変わらない
+	 */
+	private static int euclidean(byte[] a, int ia, byte[] b, int ib, int th) {
+		int sum = 0;
+		for (int k = 0; k < 64; k += 8) {
+			int d0 = a[ia + k] - b[ib + k], d1 = a[ia + k + 1] - b[ib + k + 1];
+			int d2 = a[ia + k + 2] - b[ib + k + 2], d3 = a[ia + k + 3] - b[ib + k + 3];
+			int d4 = a[ia + k + 4] - b[ib + k + 4], d5 = a[ia + k + 5] - b[ib + k + 5];
+			int d6 = a[ia + k + 6] - b[ib + k + 6], d7 = a[ia + k + 7] - b[ib + k + 7];
+			sum += d0 * d0 + d1 * d1 + d2 * d2 + d3 * d3 + d4 * d4 + d5 * d5 + d6 * d6 + d7 * d7;
+			if (sum >= th) return Integer.MAX_VALUE;
+		}
+		return (int)Math.sqrt(sum);
 	}
 
 	/**
